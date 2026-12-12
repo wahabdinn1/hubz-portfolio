@@ -32,7 +32,7 @@ export const LEGAL_CONTENT: Record<Locale, LegalBundle> = {
       metaDescription:
         "Terms of Service for wahabdinn.my.id and Hubz Publisher, operated by Wahabdin Sangadji.",
       effectiveDateLabel: "Effective date",
-      effectiveDate: "November 27, 2026",
+      effectiveDate: "December 12, 2026",
       summary:
         "These Terms of Service govern access to wahabdinn.my.id and the Hubz Publisher software operated by Wahabdin Sangadji.",
       otherDocLabel: "Read Privacy Policy",
@@ -102,7 +102,7 @@ export const LEGAL_CONTENT: Record<Locale, LegalBundle> = {
       metaDescription:
         "Privacy Policy for wahabdinn.my.id and Hubz Publisher, covering YouTube, Meta, and TikTok API data handling.",
       effectiveDateLabel: "Effective date",
-      effectiveDate: "November 27, 2026",
+      effectiveDate: "December 12, 2026",
       summary:
         "This Privacy Policy explains what data wahabdinn.my.id and Hubz Publisher access, how it is stored locally, and how you can revoke access or delete stored records.",
       otherDocLabel: "Read Terms of Service",
@@ -123,7 +123,7 @@ export const LEGAL_CONTENT: Record<Locale, LegalBundle> = {
             "When an authorized user explicitly connects an account inside their local Hubz Publisher installation, the application accesses only the minimum data needed for the selected platform scopes:",
           ],
           bullets: [
-            "YouTube Data API v3 (youtube.upload, youtube.readonly, optional youtube.force-ssl): channel title, channel ID, upload status, video statistics, and user-initiated uploads of videos, thumbnails, captions, and first comments.",
+            "YouTube Data API v3 and YouTube Analytics API (youtube.upload, youtube.readonly, yt-analytics.readonly; optional youtube.force-ssl only when the user explicitly enables caption upload): channel title, channel ID, upload status, video statistics, retention metrics (average view duration, average view percentage, estimated minutes watched), and user-initiated uploads of videos, thumbnails, captions, and first comments.",
             "Meta Graph API for Facebook and Instagram (pages_show_list, pages_read_engagement, pages_manage_posts, instagram_basic, instagram_content_publish, plus optional instagram_manage_insights, pages_manage_engagement, instagram_manage_comments): connected Page and Instagram Professional IDs, display names, publishing status, post insights, and user-initiated Reels or comments.",
             "TikTok Login Kit and Content Posting API (user.info.basic, video.upload): basic profile display name, open ID, and user-initiated video draft transfers to the creator's TikTok Inbox.",
           ],
@@ -168,7 +168,7 @@ export const LEGAL_CONTENT: Record<Locale, LegalBundle> = {
       metaDescription:
         "Ketentuan Layanan untuk wahabdinn.my.id dan Hubz Publisher yang dioperasikan oleh Wahabdin Sangadji.",
       effectiveDateLabel: "Tanggal berlaku",
-      effectiveDate: "27 November 2026",
+      effectiveDate: "12 Desember 2026",
       summary:
         "Ketentuan Layanan ini mengatur penggunaan situs wahabdinn.my.id dan perangkat lunak Hubz Publisher yang dioperasikan oleh Wahabdin Sangadji.",
       authorityNotice:
@@ -240,7 +240,7 @@ export const LEGAL_CONTENT: Record<Locale, LegalBundle> = {
       metaDescription:
         "Kebijakan Privasi untuk wahabdinn.my.id dan Hubz Publisher terkait pengelolaan data API YouTube, Meta, dan TikTok.",
       effectiveDateLabel: "Tanggal berlaku",
-      effectiveDate: "27 November 2026",
+      effectiveDate: "12 Desember 2026",
       summary:
         "Kebijakan Privasi ini menjelaskan data apa yang diakses oleh wahabdinn.my.id dan Hubz Publisher, cara penyimpanannya secara lokal, serta cara mencabut akses atau menghapus data.",
       authorityNotice:
@@ -263,7 +263,7 @@ export const LEGAL_CONTENT: Record<Locale, LegalBundle> = {
             "Saat pengguna terotorisasi menghubungkan akun pada instalasi Hubz Publisher lokalnya, aplikasi hanya mengakses data minimal sesuai scope platform yang dipilih:",
           ],
           bullets: [
-            "YouTube Data API v3 (youtube.upload, youtube.readonly, opsional youtube.force-ssl): nama dan ID kanal, status unggahan, statistik video, serta unggahan video, thumbnail, subtitle, dan komentar pertama atas perintah pengguna.",
+            "YouTube Data API v3 dan YouTube Analytics API (youtube.upload, youtube.readonly, yt-analytics.readonly; opsional youtube.force-ssl hanya bila pengguna secara eksplisit mengaktifkan unggah subtitle): nama dan ID kanal, status unggahan, statistik video, metrik retensi (rata-rata durasi tontonan, persentase rata-rata tontonan, estimasi menit ditonton), serta unggahan video, thumbnail, subtitle, dan komentar pertama atas perintah pengguna.",
             "Meta Graph API untuk Facebook dan Instagram (pages_show_list, pages_read_engagement, pages_manage_posts, instagram_basic, instagram_content_publish, serta opsional instagram_manage_insights, pages_manage_engagement, instagram_manage_comments): ID dan nama Page serta Instagram Professional, status terbit, insight performa, dan unggahan Reels atau komentar atas perintah pengguna.",
             "TikTok Login Kit dan Content Posting API (user.info.basic, video.upload): nama tampilan profil dasar, open ID, dan pengiriman draf video ke TikTok Inbox milik kreator atas perintah pengguna.",
           ],

@@ -8,7 +8,6 @@ import {
   FolderInput,
   Mail,
   Scale,
-  Send,
   ShieldCheck,
   SlidersHorizontal,
   UploadCloud,
@@ -44,12 +43,11 @@ export function HubzPublisherPage() {
           >
             {page.heading}
           </h1>
-          <span
-            aria-hidden="true"
-            className="hidden size-16 shrink-0 place-items-center rounded-base border-3 border-border bg-main shadow-sm sm:grid"
-          >
-            <Send className="size-8" strokeWidth={2.5} />
-          </span>
+          <img
+            src="/hubz-publisher-logo.png"
+            alt="Hubz Publisher logo"
+            className="hidden size-16 shrink-0 rounded-base border-3 border-border shadow-sm sm:block"
+          />
         </div>
         <p className="max-w-[60ch] text-lg sm:text-xl">{page.subtitle}</p>
         <div className="flex flex-wrap items-center gap-4">

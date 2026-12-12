@@ -268,7 +268,7 @@ export const SITE_CONTENT: Record<Locale, SiteContent> = {
           step: "04",
           title: "Sync status and metrics",
           detail:
-            "Reconciles published status and fetches views, likes, comments, reach, and saves directly from official platform APIs.",
+            "Reconciles published status and fetches views, likes, comments, reach, saves, and YouTube retention metrics (average view duration and percentage) directly from official platform APIs.",
         },
       ],
       apiHeading: "Platform integrations and OAuth scopes",
