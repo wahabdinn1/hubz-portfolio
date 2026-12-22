@@ -1,0 +1,384 @@
+export type BugStatus =
+  | "Empty"
+  | "To-Do"
+  | "Need Clarity"
+  | "In - Progress"
+  | "Not A Bug"
+  | "Done"
+  | "On Hold"
+  | "Deprecated"
+  | "Not Live"
+  | "Other";
+
+export type BugModule =
+  | "KOL Pool Identity & Missing Profiles"
+  | "BAI to IAI Sync"
+  | "Onboarding & Registration"
+  | "Add Creator to Campaign"
+  | "Creator Info Email Editing"
+  | "Payment, Batch Billing & Finance"
+  | "Content Validation & Annotations"
+  | "Content & Live Link Upload"
+  | "Contract Upload & eContract"
+  | "Platform Access & Dashboard";
+
+export const BUG_MODULES: readonly BugModule[] = [
+  "KOL Pool Identity & Missing Profiles",
+  "BAI to IAI Sync",
+  "Onboarding & Registration",
+  "Add Creator to Campaign",
+  "Creator Info Email Editing",
+  "Payment, Batch Billing & Finance",
+  "Content Validation & Annotations",
+  "Content & Live Link Upload",
+  "Contract Upload & eContract",
+  "Platform Access & Dashboard",
+] as const;
+
+export const STATUS_ORDER: readonly BugStatus[] = [
+  "Empty",
+  "To-Do",
+  "Need Clarity",
+  "In - Progress",
+  "Not A Bug",
+  "On Hold",
+  "Not Live",
+  "Deprecated",
+  "Done",
+  "Other",
+] as const;
+
+export interface BugTicket {
+  rowNumber: number;
+  timestampRaw: string;
+  dateIso: string; // YYYY-MM-DD or ""
+  monthKey: string; // YYYY-MM or ""
+  dateMs: number;
+  reporter: string;
+  requestType: "Bug" | "Feature" | string;
+  rawCategory: string;
+  description: string;
+  displayText: string;
+  descriptionSwapped: boolean;
+  mediaLinks: string[];
+  ccEmail: string;
+  market: string;
+  marketCode: string;
+  status: BugStatus;
+  rawStatus: string;
+  assignedTo: string;
+  deadline: string;
+  resolvedDate: string;
+  remarks: string;
+  module: BugModule;
+  isOpen: boolean;
+}
+
+const MARKET_NORMALIZE: Record<string, { name: string; code: string }> = {
+  indonesia: { name: "Indonesia", code: "ID" },
+  vietnam: { name: "Vietnam", code: "VN" },
+  phillipines: { name: "Philippines", code: "PH" },
+  philippines: { name: "Philippines", code: "PH" },
+  singapore: { name: "Singapore", code: "SG" },
+  australia: { name: "Australia", code: "AU" },
+  malaysia: { name: "Malaysia", code: "MY" },
+};
+
+const EMAIL_ONLY_RE = /^[\w.+-]+@[\w.-]+\.\w+$/;
+
+export function extractSpreadsheetId(input: string): string {
+  const trimmed = input.trim();
+  const match = trimmed.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+  return match ? match[1] : trimmed;
+}
+
+export function parseSheetDate(raw: string): {
+  dateIso: string;
+  monthKey: string;
+  dateMs: number;
+} {
+  const s = raw.trim();
+  if (!s) return { dateIso: "", monthKey: "", dateMs: 0 };
+
+  // Primary format in Bugs Management sheet: DD/MM/YYYY HH:MM:SS (or DD/MM/YYYY)
+  const dmy = s.match(
+    /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/
+  );
+  if (dmy) {
+    const first = Number(dmy[1]);
+    const second = Number(dmy[2]);
+    const year = Number(dmy[3]);
+    const hour = Number(dmy[4] ?? 0);
+    const min = Number(dmy[5] ?? 0);
+    const sec = Number(dmy[6] ?? 0);
+
+    // Sheet uses DD/MM/YYYY; fall back to MM/DD/YYYY only if second > 12
+    const day = second > 12 ? second : first;
+    const month = second > 12 ? first : second;
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      const mm = String(month).padStart(2, "0");
+      const dd = String(day).padStart(2, "0");
+      const ms = Date.UTC(year, month - 1, day, hour, min, sec);
+      return {
+        dateIso: `${year}-${mm}-${dd}`,
+        monthKey: `${year}-${mm}`,
+        dateMs: ms,
+      };
+    }
+  }
+
+  // ISO format fallback: YYYY-MM-DD
+  const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) {
+    const year = Number(iso[1]);
+    const month = Number(iso[2]);
+    const day = Number(iso[3]);
+    return {
+      dateIso: `${iso[1]}-${iso[2]}-${iso[3]}`,
+      monthKey: `${iso[1]}-${iso[2]}`,
+      dateMs: Date.UTC(year, month - 1, day),
+    };
+  }
+
+  const parsed = Date.parse(s);
+  if (!Number.isNaN(parsed)) {
+    const d = new Date(parsed);
+    const y = d.getUTCFullYear();
+    const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+    const day = String(d.getUTCDate()).padStart(2, "0");
+    return { dateIso: `${y}-${m}-${day}`, monthKey: `${y}-${m}`, dateMs: parsed };
+  }
+
+  return { dateIso: "", monthKey: "", dateMs: 0 };
+}
+
+export function normalizeStatus(raw: string): BugStatus {
+  const s = raw.trim();
+  if (!s) return "Empty";
+  const lower = s.toLowerCase();
+  if (lower === "done") return "Done";
+  if (lower === "to-do" || lower === "todo" || lower === "to do") return "To-Do";
+  if (lower === "need clarity") return "Need Clarity";
+  if (lower.includes("progress")) return "In - Progress";
+  if (lower === "not a bug") return "Not A Bug";
+  if (lower === "on hold") return "On Hold";
+  if (lower === "deprecated") return "Deprecated";
+  if (lower === "not live") return "Not Live";
+  return "Other";
+}
+
+export function normalizeMarket(raw: string): { name: string; code: string } {
+  const s = raw.trim();
+  if (!s) return { name: "Unknown", code: "??" };
+  const known = MARKET_NORMALIZE[s.toLowerCase()];
+  if (known) return known;
+  return { name: s, code: s.slice(0, 2).toUpperCase() };
+}
+
+export function extractUrls(raw: string): string[] {
+  if (!raw) return [];
+  const matches = raw.match(/https?:\/\/[^\s,]+/g);
+  return matches ? matches.map((u) => u.replace(/[),.;]+$/, "")) : [];
+}
+
+export function classifyModule(rawCategory: string, description: string): BugModule {
+  const cat = rawCategory.trim().toLowerCase();
+  const desc = description.trim().toLowerCase();
+  const text = `${cat} ${desc}`;
+
+  // 1. Creator Info Email Editing
+  if (
+    /creator info.*email|email.*creator info|creator info edit|update.*email.*creator info|cannot be edited.*creator info|match the email.*creator info/.test(
+      text
+    )
+  ) {
+    return "Creator Info Email Editing";
+  }
+
+  // 2. Contract Upload & eContract (MOU / VAT / VNPT / SOW / LIQ)
+  if (
+    /failed to create directories|vnpt|econtract|signed mou|upload.*mou|contract upload|upload.*sow|upload.*liq|vat invoice|upload.*contract/.test(
+      text
+    )
+  ) {
+    return "Contract Upload & eContract";
+  }
+
+  // 3. Content & Live Link Upload
+  if (
+    /live\s*link|livelink|bulk-live-links|upload.*post link|upload.*video|upload.*demo|tiktok video could not be found|link.*expir|drive link.*livestream|youtube.*shorts|submit.*live link|upload.*content.*internal server/.test(
+      text
+    )
+  ) {
+    return "Content & Live Link Upload";
+  }
+
+  // 4. BAI to IAI Sync
+  if (
+    /brand\.?\s*ai|b\.?\s*ai|\bbai\b|grid.*not reflect|synced.*not|not.*reflect.*iai|not.*show.*iai|campaigns\/list|pending kol/.test(
+      text
+    )
+  ) {
+    return "BAI to IAI Sync";
+  }
+
+  // 5. Payment, Batch Billing & Finance
+  if (
+    /batch\s*bill|autobatch|auto\s*batch|send to batch|paypac|payment processor|finance dashboard|payment proof|payout|double-counted|payment panel.*(batch|not showing|missing)|delivery date must not be before/.test(
+      text
+    )
+  ) {
+    return "Payment, Batch Billing & Finance";
+  }
+
+  // 6. KOL Pool Identity, Mix-ups & Missing Profiles
+  if (
+    /kol\s*pool|mix\s*up|mixed up|mixmatch|disappear|missing.*pool|erased|wiped|hbrc|kol's type|type.*company.*individual|individual.*company|bank account name|bank name.*error|bank details.*not sync|two creator.*same email|same email.*2 times|same talent|reset.*kol data|displays?.*instead|wrong kol|different kol/.test(
+      text
+    )
+  ) {
+    return "KOL Pool Identity & Missing Profiles";
+  }
+
+  // 7. Onboarding & Registration
+  if (
+    /onboard|token mismatch|zalo|otp|submit button|continue button|5 talents|more than 5 kol|5 social handles|re-onboard|bank list/.test(
+      text
+    )
+  ) {
+    return "Onboarding & Registration";
+  }
+
+  // 8. Add Creator to Campaign
+  if (
+    /add.*creator|add.*kol|host.*kol|host.*koc|host iai|kol.*hosting|raline shah|0 creator|no creator|not displaying any creators|remove handle|live date.*payment mode/.test(
+      text
+    )
+  ) {
+    return "Add Creator to Campaign";
+  }
+
+  // 9. Content Validation & Annotations
+  if (
+    /content validation|annotation|comment|version\s*[12]|script|brief|report overview|add a planner|push demo|photo carousel|audio only/.test(
+      text
+    )
+  ) {
+    return "Content Validation & Annotations";
+  }
+
+  // 10. Platform Access & Dashboard
+  return "Platform Access & Dashboard";
+}
+
+export function parseSheetValues(values: string[][]): BugTicket[] {
+  if (!values || values.length <= 1) return [];
+
+  const tickets: BugTicket[] = [];
+  // Row 0 is header (GSheet row 1); row i corresponds to GSheet row i + 1
+  for (let i = 1; i < values.length; i++) {
+    const row = values[i] ?? [];
+    const cell = (idx: number) => (row[idx] ?? "").toString().trim();
+
+    const timestampRaw = cell(0);
+    const reporter = cell(1);
+    const rawCategory = cell(4);
+    const description = cell(5);
+
+    // Skip completely empty trailing rows
+    if (!timestampRaw && !reporter && !rawCategory && !description) {
+      continue;
+    }
+
+    const { dateIso, monthKey, dateMs } = parseSheetDate(timestampRaw);
+    const { name: market, code: marketCode } = normalizeMarket(cell(8));
+    const rawStatus = cell(9);
+    const status = normalizeStatus(rawStatus);
+    const requestType = cell(2) || "Bug";
+
+    const descIsBlankOrEmail = !description || EMAIL_ONLY_RE.test(description);
+    const descriptionSwapped = descIsBlankOrEmail && rawCategory.length > 20;
+    const displayText = descIsBlankOrEmail
+      ? rawCategory || description || "(No description in sheet; check Drive attachment)"
+      : description;
+
+    const bugModule = classifyModule(rawCategory, description);
+    const isOpen = status !== "Done" && status !== "Not A Bug";
+
+    tickets.push({
+      rowNumber: i + 1,
+      timestampRaw,
+      dateIso,
+      monthKey,
+      dateMs,
+      reporter,
+      requestType,
+      rawCategory,
+      description,
+      displayText,
+      descriptionSwapped,
+      mediaLinks: extractUrls(cell(6)),
+      ccEmail: cell(7),
+      market,
+      marketCode,
+      status,
+      rawStatus,
+      assignedTo: cell(11),
+      deadline: cell(12),
+      resolvedDate: cell(13),
+      remarks: cell(14),
+      module: bugModule,
+      isOpen,
+    });
+  }
+
+  return tickets;
+}
+
+export function formatForWhatsApp(
+  tickets: BugTicket[],
+  headerTitle: string,
+  groupBy: "status" | "module" | "flat"
+): string {
+  const compact = (text: string, max = 180) => {
+    const oneLine = text.replace(/\s+/g, " ").trim();
+    return oneLine.length > max ? `${oneLine.slice(0, max - 3)}...` : oneLine;
+  };
+
+  const formatLine = (t: BugTicket, showStatus: boolean) => {
+    const statusTag = showStatus ? ` (${t.status})` : "";
+    const featTag = t.requestType === "Feature" ? " [Feature]" : "";
+    const line = `- #${t.rowNumber} [${t.marketCode}]${statusTag}${featTag} | ${t.dateIso || "No date"} | ${compact(t.displayText)}`;
+    if (t.remarks) {
+      return `${line}\n  Vendor: ${compact(t.remarks, 140)}`;
+    }
+    return line;
+  };
+
+  const out: string[] = [`*${headerTitle}* (${tickets.length} tickets)`, ""];
+
+  if (groupBy === "flat") {
+    for (const t of tickets) out.push(formatLine(t, true));
+    return out.join("\n").trim();
+  }
+
+  if (groupBy === "status") {
+    for (const st of STATUS_ORDER) {
+      const group = tickets.filter((t) => t.status === st);
+      if (!group.length) continue;
+      out.push(`*${st} (${group.length})*`);
+      for (const t of group) out.push(formatLine(t, false));
+      out.push("");
+    }
+    return out.join("\n").trim();
+  }
+
+  for (const mod of BUG_MODULES) {
+    const group = tickets.filter((t) => t.module === mod);
+    if (!group.length) continue;
+    out.push(`*${mod} (${group.length})*`);
+    for (const t of group) out.push(formatLine(t, true));
+    out.push("");
+  }
+  return out.join("\n").trim();
+}

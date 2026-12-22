@@ -13,6 +13,7 @@ const EXPECTED_FILES = [
   "terms.html",
   "privacy.html",
   "oauth/tiktok/callback.html",
+  "bug-sheets.html",
   "404.html",
   "_redirects",
 ];
@@ -92,6 +93,13 @@ test("static export generates unified routes, /works, OAuth relay, public files,
     oauthHtml,
     /<meta[^>]*name="robots"[^>]*content="noindex, nofollow"/,
     "oauth/tiktok/callback.html must keep noindex, nofollow"
+  );
+
+  const bugSheetsHtml = fs.readFileSync(path.join(OUT_DIR, "bug-sheets.html"), "utf8");
+  assert.match(
+    bugSheetsHtml,
+    /<meta[^>]*name="robots"[^>]*content="noindex, nofollow"/,
+    "bug-sheets.html must keep noindex, nofollow"
   );
 
   const headerSource = fs.readFileSync(
