@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   classifyModule,
   extractSpreadsheetId,
+  extractTicketHeadline,
   formatForWhatsApp,
   normalizeMarket,
   normalizeStatus,
@@ -109,17 +110,42 @@ test("parseSheetValues locks GSheet row numbers and handles swapped descriptions
   assert.equal(tickets[0].rowNumber, 2);
   assert.equal(tickets[0].status, "Empty");
   assert.equal(tickets[0].module, "BAI to IAI Sync");
+  assert.equal(tickets[0].headline, "Campaign LLD_YSL not reflected from B.AI");
   assert.equal(tickets[0].mediaLinks.length, 2);
 
   assert.equal(tickets[1].rowNumber, 3);
   assert.equal(tickets[1].status, "To-Do");
   assert.equal(tickets[1].descriptionSwapped, true);
   assert.ok(tickets[1].displayText.includes("Names already inputted in BAI"));
+  assert.ok(tickets[1].headline.includes("Names already inputted in BAI"));
 
   const wa = formatForWhatsApp(tickets, "Indonesia Open", "status");
   assert.ok(wa.includes("- #2 [ID]"));
   assert.ok(wa.includes("Vendor: Will check"));
   assert.ok(!wa.includes("`"), "WhatsApp export should not contain raw backticks");
+});
+
+test("extractTicketHeadline strips greetings and falls back to rawCategory", () => {
+  const multiline = extractTicketHeadline(
+    "Hi Team,\n\nCampaign LLD_YSL_MUP_11-12_26_YSL Holiday Podium missed autobatch for 3 weeks.\n\nThank you!",
+    "Payment Panel"
+  );
+  assert.equal(
+    multiline,
+    "Campaign LLD_YSL_MUP_11-12_26_YSL Holiday Podium missed autobatch for 3 weeks."
+  );
+
+  const inline = extractTicketHeadline(
+    "Dear IAI Team, we found a bug where KOL data disappears from KOL Pool.",
+    "KOL Pool"
+  );
+  assert.equal(
+    inline,
+    "we found a bug where KOL data disappears from KOL Pool."
+  );
+
+  const fallback = extractTicketHeadline("Hi Team,\n\nThank you", "Content Validation");
+  assert.equal(fallback, "Content Validation");
 });
 
 test("classifyModule routes core bug patterns accurately", () => {

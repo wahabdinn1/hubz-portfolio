@@ -59,6 +59,7 @@ export interface BugTicket {
   rawCategory: string;
   description: string;
   displayText: string;
+  headline: string;
   descriptionSwapped: boolean;
   mediaLinks: string[];
   ccEmail: string;
@@ -271,6 +272,35 @@ export function classifyModule(rawCategory: string, description: string): BugMod
   return "Platform Access & Dashboard";
 }
 
+export function extractTicketHeadline(text: string, rawCategory: string): string {
+  const cleanedLines = text
+    .split(/\r?\n/)
+    .map((line) => line.replace(/\s+/g, " ").trim())
+    .filter(Boolean)
+    .map((line) =>
+      line.replace(
+        /^(?:hi|hello|halo|dear|good\s+(?:morning|afternoon|evening))(?:\s+(?:iai|chirag|vp|support|all))?\s*(?:team|all|guys)?\s*[,!:.-]*\s*/i,
+        ""
+      )
+    )
+    .filter(
+      (line) =>
+        line.length > 0 &&
+        !/^(?:thank\s*you|thanks|best\s*regards|regards|kindly\s+help)/i.test(
+          line
+        )
+    );
+
+  let best = cleanedLines[0] ?? "";
+  if (best.length < 18 && cleanedLines.length > 1) {
+    best = `${best} ${cleanedLines[1]}`.trim();
+  }
+  if (!best) {
+    best = rawCategory.trim() || "(No description in sheet)";
+  }
+  return best.length > 115 ? `${best.slice(0, 112).trimEnd()}...` : best;
+}
+
 export function parseSheetValues(values: string[][]): BugTicket[] {
   if (!values || values.length <= 1) return [];
 
@@ -304,6 +334,7 @@ export function parseSheetValues(values: string[][]): BugTicket[] {
 
     const bugModule = classifyModule(rawCategory, description);
     const isOpen = status !== "Done" && status !== "Not A Bug";
+    const headline = extractTicketHeadline(displayText, rawCategory);
 
     tickets.push({
       rowNumber: i + 1,
@@ -316,6 +347,7 @@ export function parseSheetValues(values: string[][]): BugTicket[] {
       rawCategory,
       description,
       displayText,
+      headline,
       descriptionSwapped,
       mediaLinks: extractUrls(cell(6)),
       ccEmail: cell(7),

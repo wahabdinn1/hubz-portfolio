@@ -5,21 +5,21 @@ import Script from "next/script";
 import {
   Check,
   ChevronDown,
+  ChevronLeft,
   ChevronUp,
   Copy,
   ExternalLink,
-  Filter,
   LogIn,
   LogOut,
+  MessageSquare,
   Paperclip,
   RefreshCw,
   Search,
   Settings,
   ShieldCheck,
+  SlidersHorizontal,
   X,
 } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import {
   BUG_MODULES,
   STATUS_ORDER,
@@ -67,29 +67,157 @@ const LS_KEYS = {
   sheetId: "hubz_bug_sheets_id",
   sheetTab: "hubz_bug_sheets_tab",
   clientId: "hubz_bug_sheets_client_id",
-};
+  token: "hubz_bug_sheets_oauth",
+} as const;
+
+const STORAGE_SYNC_EVENT = "hubz-bug-sheets-storage";
 
 type StatusFilter = "open" | "not_done" | "all" | BugStatus;
 type GroupMode = "status" | "module" | "flat";
 type SortDir = "newest" | "oldest";
 
-function statusTone(status: BugStatus): string {
-  switch (status) {
-    case "Empty":
-      return "bg-coral text-foreground";
-    case "To-Do":
-      return "bg-main text-foreground";
-    case "Need Clarity":
-      return "bg-violet text-foreground";
-    case "In - Progress":
-      return "bg-sky-300 text-foreground";
-    case "Done":
-      return "bg-mint text-foreground";
-    case "Not A Bug":
-      return "bg-neutral-200 text-foreground";
-    default:
-      return "bg-secondary-background text-foreground";
+interface StoredSession {
+  token: string;
+  expiresAt: number;
+}
+
+const MARKET_ORDER = [
+  "Indonesia",
+  "Vietnam",
+  "Philippines",
+  "Singapore",
+  "Australia",
+  "Malaysia",
+] as const;
+
+const STATUS_STYLE: Record<
+  BugStatus,
+  { dot: string; pill: string }
+> = {
+  Empty: {
+    dot: "bg-red-600",
+    pill: "bg-red-50 text-red-700 border-red-200",
+  },
+  "To-Do": {
+    dot: "bg-amber-500",
+    pill: "bg-amber-50 text-amber-800 border-amber-200",
+  },
+  "Need Clarity": {
+    dot: "bg-violet-600",
+    pill: "bg-violet-50 text-violet-700 border-violet-200",
+  },
+  "In - Progress": {
+    dot: "bg-sky-600",
+    pill: "bg-sky-50 text-sky-700 border-sky-200",
+  },
+  "Not A Bug": {
+    dot: "bg-slate-400",
+    pill: "bg-slate-100 text-slate-700 border-slate-200",
+  },
+  Done: {
+    dot: "bg-emerald-600",
+    pill: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  },
+  "On Hold": {
+    dot: "bg-slate-400",
+    pill: "bg-slate-100 text-slate-700 border-slate-200",
+  },
+  Deprecated: {
+    dot: "bg-slate-400",
+    pill: "bg-slate-100 text-slate-700 border-slate-200",
+  },
+  "Not Live": {
+    dot: "bg-slate-400",
+    pill: "bg-slate-100 text-slate-700 border-slate-200",
+  },
+  Other: {
+    dot: "bg-slate-400",
+    pill: "bg-slate-100 text-slate-700 border-slate-200",
+  },
+};
+
+function subscribeStorage(onStoreChange: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener("storage", onStoreChange);
+  window.addEventListener(STORAGE_SYNC_EVENT, onStoreChange);
+  return () => {
+    window.removeEventListener("storage", onStoreChange);
+    window.removeEventListener(STORAGE_SYNC_EVENT, onStoreChange);
+  };
+}
+
+function emitStorageSync() {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(STORAGE_SYNC_EVENT));
   }
+}
+
+function readLocalRaw(key: string): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function readStoredToken(): StoredSession | null {
+  const raw = readLocalRaw(LS_KEYS.token);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<StoredSession>;
+    if (
+      typeof parsed.token === "string" &&
+      parsed.token.length > 0 &&
+      typeof parsed.expiresAt === "number" &&
+      parsed.expiresAt > Date.now()
+    ) {
+      return { token: parsed.token, expiresAt: parsed.expiresAt };
+    }
+  } catch {
+    // Ignore malformed token payload
+  }
+  return null;
+}
+
+function parseSessionPayload(raw: string | null): StoredSession | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<StoredSession>;
+    if (
+      typeof parsed.token === "string" &&
+      parsed.token.length > 0 &&
+      typeof parsed.expiresAt === "number"
+    ) {
+      return { token: parsed.token, expiresAt: parsed.expiresAt };
+    }
+  } catch {
+    // Ignore malformed JSON
+  }
+  return null;
+}
+
+function saveStoredToken(token: string, expiresInSeconds?: number) {
+  const ttl = Math.max(60, (expiresInSeconds ?? 3600) - 60);
+  const payload: StoredSession = {
+    token,
+    expiresAt: Date.now() + ttl * 1000,
+  };
+  try {
+    window.localStorage.setItem(LS_KEYS.token, JSON.stringify(payload));
+  } catch {
+    // Ignore storage quota errors
+  }
+  emitStorageSync();
+}
+
+function clearStoredToken() {
+  try {
+    window.localStorage.removeItem(LS_KEYS.token);
+  } catch {
+    // Ignore storage errors
+  }
+  emitStorageSync();
 }
 
 function getLatestThreeMonths(tickets: BugTicket[]): Set<string> {
@@ -119,29 +247,57 @@ function formatMonthLabel(ym: string): string {
   return idx >= 0 && idx < 12 ? `${names[idx]} ${y}` : ym;
 }
 
-function readLocal(key: string, fallback: string): string {
-  if (typeof window === "undefined") return fallback;
-  try {
-    return window.localStorage.getItem(key) || fallback;
-  } catch {
-    return fallback;
-  }
+function statusMatches(status: BugStatus, filter: StatusFilter): boolean {
+  if (filter === "open") return status !== "Done" && status !== "Not A Bug";
+  if (filter === "not_done") return status !== "Done";
+  if (filter === "all") return true;
+  return status === filter;
 }
 
 export function BugSheetsDashboard() {
-  const [clientId, setClientId] = React.useState(() =>
-    readLocal(LS_KEYS.clientId, DEFAULT_CLIENT_ID)
+  // Stored session & sheet config read cleanly via useSyncExternalStore (hydration-safe)
+  const rawTokenJson = React.useSyncExternalStore(
+    subscribeStorage,
+    () => readLocalRaw(LS_KEYS.token),
+    () => null
   );
-  const [sheetIdInput, setSheetIdInput] = React.useState(() =>
-    readLocal(LS_KEYS.sheetId, DEFAULT_SHEET_ID)
+  const storedSheetId = React.useSyncExternalStore(
+    subscribeStorage,
+    () => readLocalRaw(LS_KEYS.sheetId),
+    () => null
   );
-  const [sheetTab, setSheetTab] = React.useState(() =>
-    readLocal(LS_KEYS.sheetTab, DEFAULT_SHEET_TAB)
+  const storedSheetTab = React.useSyncExternalStore(
+    subscribeStorage,
+    () => readLocalRaw(LS_KEYS.sheetTab),
+    () => null
   );
-  const [showSettings, setShowSettings] = React.useState(false);
+  const storedClientId = React.useSyncExternalStore(
+    subscribeStorage,
+    () => readLocalRaw(LS_KEYS.clientId),
+    () => null
+  );
 
+  const session = React.useMemo(
+    () => parseSessionPayload(rawTokenJson),
+    [rawTokenJson]
+  );
+  const accessToken = session?.token ?? null;
+  const activeSheetIdInput = storedSheetId || DEFAULT_SHEET_ID;
+  const activeSheetTab = storedSheetTab || DEFAULT_SHEET_TAB;
+  const activeClientId = storedClientId || DEFAULT_CLIENT_ID;
+  const resolvedSheetId = React.useMemo(
+    () => extractSpreadsheetId(activeSheetIdInput),
+    [activeSheetIdInput]
+  );
+
+  // Settings drawer drafts
+  const [showSettings, setShowSettings] = React.useState(false);
+  const [draftSheetId, setDraftSheetId] = React.useState(DEFAULT_SHEET_ID);
+  const [draftSheetTab, setDraftSheetTab] = React.useState(DEFAULT_SHEET_TAB);
+  const [draftClientId, setDraftClientId] = React.useState(DEFAULT_CLIENT_ID);
+
+  // Data & OAuth state
   const [gisReady, setGisReady] = React.useState(false);
-  const [accessToken, setAccessToken] = React.useState<string | null>(null);
   const [tickets, setTickets] = React.useState<BugTicket[]>([]);
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -157,10 +313,19 @@ export function BugSheetsDashboard() {
   const [groupBy, setGroupBy] = React.useState<GroupMode>("status");
   const [sortDir, setSortDir] = React.useState<SortDir>("newest");
 
-  // UI feedback
+  // Selection & responsive drawers
+  const [selectedRowNumber, setSelectedRowNumber] = React.useState<number | null>(
+    null
+  );
+  const [mobileDetailOpen, setMobileDetailOpen] = React.useState(false);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = React.useState(false);
+
+  // Copy & pagination feedback
   const [copiedWa, setCopiedWa] = React.useState(false);
-  const [copiedRow, setCopiedRow] = React.useState<number | null>(null);
-  const [expandedRows, setExpandedRows] = React.useState<Set<number>>(new Set());
+  const [copiedSingleRow, setCopiedSingleRow] = React.useState<number | null>(
+    null
+  );
+  const [copiedRowPill, setCopiedRowPill] = React.useState<number | null>(null);
   const [renderLimitState, setRenderLimitState] = React.useState<{
     key: string;
     limit: number;
@@ -170,16 +335,11 @@ export function BugSheetsDashboard() {
   const renderLimit =
     renderLimitState.key === filterKey ? renderLimitState.limit : 120;
 
-  const resolvedSheetId = React.useMemo(
-    () => extractSpreadsheetId(sheetIdInput),
-    [sheetIdInput]
-  );
-
   const fetchSheetData = React.useCallback(
-    async (token: string, sid: string, tab: string) => {
+    async (token: string, sid: string, tab: string): Promise<boolean> => {
       if (!sid) {
-        setError("Spreadsheet ID is empty. Open Sheet Settings to set it.");
-        return;
+        setError("Spreadsheet ID is empty. Open Sheet settings to set it.");
+        return false;
       }
       setLoading(true);
       setError(null);
@@ -199,7 +359,7 @@ export function BugSheetsDashboard() {
             // ignore json parse error
           }
           if (res.status === 401) {
-            setAccessToken(null);
+            clearStoredToken();
             throw new Error(
               `Google session expired. Click Sign in with Google again.${detail}`
             );
@@ -227,8 +387,12 @@ export function BugSheetsDashboard() {
             second: "2-digit",
           })
         );
+        return true;
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load sheet data.");
+        setError(
+          err instanceof Error ? err.message : "Failed to load sheet data."
+        );
+        return false;
       } finally {
         setLoading(false);
       }
@@ -236,12 +400,36 @@ export function BugSheetsDashboard() {
     []
   );
 
+  // Auto-load sheet on refresh or sign-in when a valid session exists
+  React.useEffect(() => {
+    if (!session) return;
+    let active = true;
+    void (async () => {
+      await Promise.resolve();
+      if (!active) return;
+      const valid = readStoredToken();
+      if (!valid || valid.token !== session.token) {
+        clearStoredToken();
+        return;
+      }
+      await fetchSheetData(valid.token, resolvedSheetId, activeSheetTab);
+    })();
+    return () => {
+      active = false;
+    };
+  }, [session, fetchSheetData, resolvedSheetId, activeSheetTab]);
+
   const handleSignIn = React.useCallback(
     (promptMode: "" | "consent" | "select_account" = "select_account") => {
-      const cid = clientId.trim();
+      const cid = activeClientId.trim();
       if (!cid) {
+        setDraftSheetId(activeSheetIdInput);
+        setDraftSheetTab(activeSheetTab);
+        setDraftClientId(activeClientId);
         setShowSettings(true);
-        setError("Google OAuth Client ID is missing. Paste it in Sheet Settings.");
+        setError(
+          "Google OAuth Client ID is missing. Paste it in Sheet settings."
+        );
         return;
       }
       const oauth2 = window.google?.accounts?.oauth2;
@@ -262,8 +450,7 @@ export function BugSheetsDashboard() {
             );
             return;
           }
-          setAccessToken(resp.access_token);
-          void fetchSheetData(resp.access_token, resolvedSheetId, sheetTab);
+          saveStoredToken(resp.access_token, resp.expires_in);
         },
         error_callback: (err) => {
           setError(
@@ -274,43 +461,53 @@ export function BugSheetsDashboard() {
       });
       tokenClient.requestAccessToken({ prompt: promptMode });
     },
-    [clientId, fetchSheetData, resolvedSheetId, sheetTab]
+    [activeClientId, activeSheetIdInput, activeSheetTab]
   );
 
   const handleSignOut = () => {
     if (accessToken && window.google?.accounts?.oauth2) {
       window.google.accounts.oauth2.revoke(accessToken);
     }
-    setAccessToken(null);
+    clearStoredToken();
     setTickets([]);
     setLastSynced(null);
+    setSelectedRowNumber(null);
+    setMobileDetailOpen(false);
     setError(null);
+  };
+
+  const toggleSettings = () => {
+    setShowSettings((open) => {
+      if (!open) {
+        setDraftSheetId(activeSheetIdInput);
+        setDraftSheetTab(activeSheetTab);
+        setDraftClientId(activeClientId);
+      }
+      return !open;
+    });
   };
 
   const handleSaveSettings = (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      localStorage.setItem(LS_KEYS.sheetId, sheetIdInput.trim());
-      localStorage.setItem(LS_KEYS.sheetTab, sheetTab.trim() || DEFAULT_SHEET_TAB);
-      localStorage.setItem(LS_KEYS.clientId, clientId.trim());
+      window.localStorage.setItem(LS_KEYS.sheetId, draftSheetId.trim());
+      window.localStorage.setItem(
+        LS_KEYS.sheetTab,
+        draftSheetTab.trim() || DEFAULT_SHEET_TAB
+      );
+      window.localStorage.setItem(LS_KEYS.clientId, draftClientId.trim());
     } catch {
       // ignore storage errors
     }
+    emitStorageSync();
     setShowSettings(false);
-    if (accessToken) {
-      void fetchSheetData(
-        accessToken,
-        extractSpreadsheetId(sheetIdInput),
-        sheetTab.trim() || DEFAULT_SHEET_TAB
-      );
-    }
   };
 
-  // Derived periods & markets
+  // Derived periods & filters
   const availableMonths = React.useMemo(() => {
-    return Array.from(new Set(tickets.map((t) => t.monthKey).filter(Boolean))).sort(
-      (a, b) => b.localeCompare(a)
-    );
+    return Array.from(
+      new Set(tickets.map((t) => t.monthKey).filter(Boolean))
+    ).sort((a, b) => b.localeCompare(a));
   }, [tickets]);
 
   const latestThreeMonths = React.useMemo(
@@ -318,7 +515,6 @@ export function BugSheetsDashboard() {
     [tickets]
   );
 
-  // Base slice after Period filter (used for market & KPI counts)
   const periodTickets = React.useMemo(() => {
     if (period === "all") return tickets;
     if (period === "last3") {
@@ -327,30 +523,12 @@ export function BugSheetsDashboard() {
     return tickets.filter((t) => t.monthKey === period);
   }, [tickets, period, latestThreeMonths]);
 
-  // Slice after Period + Market (used for status KPI cards)
   const marketPeriodTickets = React.useMemo(() => {
     if (market === "all") return periodTickets;
     return periodTickets.filter((t) => t.market === market);
   }, [periodTickets, market]);
 
-  const marketCounts = React.useMemo(() => {
-    const map = new Map<string, number>();
-    for (const t of periodTickets) {
-      if (statusFilter === "open" && !t.isOpen) continue;
-      if (statusFilter === "not_done" && t.status === "Done") continue;
-      if (
-        statusFilter !== "open" &&
-        statusFilter !== "not_done" &&
-        statusFilter !== "all" &&
-        t.status !== statusFilter
-      ) {
-        continue;
-      }
-      map.set(t.market, (map.get(t.market) ?? 0) + 1);
-    }
-    return Array.from(map.entries()).sort((a, b) => b[1] - a[1]);
-  }, [periodTickets, statusFilter]);
-
+  // Status counts for current Period + Market
   const statusCounts = React.useMemo(() => {
     const counts: Record<string, number> = {
       open: 0,
@@ -366,22 +544,47 @@ export function BugSheetsDashboard() {
     return counts;
   }, [marketPeriodTickets]);
 
-  // Final filtered + sorted tickets
+  // Market counts for current Period + Status
+  const marketCounts = React.useMemo(() => {
+    const map = new Map<string, number>();
+    let total = 0;
+    for (const t of periodTickets) {
+      if (!statusMatches(t.status, statusFilter)) continue;
+      map.set(t.market, (map.get(t.market) ?? 0) + 1);
+      total += 1;
+    }
+    const ordered: [string, number][] = [];
+    for (const m of MARKET_ORDER) {
+      if (map.has(m) || m === market) {
+        ordered.push([m, map.get(m) ?? 0]);
+        map.delete(m);
+      }
+    }
+    for (const [m, c] of Array.from(map.entries()).sort((a, b) => b[1] - a[1])) {
+      ordered.push([m, c]);
+    }
+    return { total, entries: ordered };
+  }, [periodTickets, statusFilter, market]);
+
+  // Bug module counts for current Period + Market + Status
+  const moduleCounts = React.useMemo(() => {
+    const map = new Map<BugModule, number>();
+    let total = 0;
+    for (const t of marketPeriodTickets) {
+      if (!statusMatches(t.status, statusFilter)) continue;
+      map.set(t.module, (map.get(t.module) ?? 0) + 1);
+      total += 1;
+    }
+    return { total, map };
+  }, [marketPeriodTickets, statusFilter]);
+
+  // Final filtered & sorted ticket list
   const filteredTickets = React.useMemo(() => {
     const q = search.trim().toLowerCase();
     const qNum = q.startsWith("#") ? q.slice(1) : q;
 
     const list = marketPeriodTickets.filter((t) => {
-      if (statusFilter === "open" && !t.isOpen) return false;
-      if (statusFilter === "not_done" && t.status === "Done") return false;
-      if (
-        statusFilter !== "open" &&
-        statusFilter !== "not_done" &&
-        statusFilter !== "all" &&
-        t.status !== statusFilter
-      ) {
-        return false;
-      }
+      if (!statusMatches(t.status, statusFilter)) return false;
       if (moduleFilter !== "all" && t.module !== moduleFilter) return false;
       if (requestTypeFilter !== "all" && t.requestType !== requestTypeFilter) {
         return false;
@@ -419,23 +622,139 @@ export function BugSheetsDashboard() {
     sortDir,
   ]);
 
-  const moduleCounts = React.useMemo(() => {
-    const map = new Map<BugModule, number>();
-    for (const t of marketPeriodTickets) {
-      if (statusFilter === "open" && !t.isOpen) continue;
-      if (statusFilter === "not_done" && t.status === "Done") continue;
-      if (
-        statusFilter !== "open" &&
-        statusFilter !== "not_done" &&
-        statusFilter !== "all" &&
-        t.status !== statusFilter
-      ) {
-        continue;
-      }
-      map.set(t.module, (map.get(t.module) ?? 0) + 1);
+  const visibleTickets = React.useMemo(
+    () => filteredTickets.slice(0, renderLimit),
+    [filteredTickets, renderLimit]
+  );
+
+  // Maintain ordered list matching what is displayed (grouped or flat) for Prev/Next
+  const groupedSections = React.useMemo(() => {
+    if (groupBy === "flat") {
+      return [
+        {
+          key: "all",
+          title: "All matching tickets",
+          dotClass: undefined as string | undefined,
+          items: visibleTickets,
+        },
+      ];
     }
-    return map;
-  }, [marketPeriodTickets, statusFilter]);
+    if (groupBy === "status") {
+      const groups: {
+        key: string;
+        title: string;
+        dotClass?: string;
+        items: BugTicket[];
+      }[] = [];
+      for (const st of STATUS_ORDER) {
+        const items = visibleTickets.filter((t) => t.status === st);
+        if (items.length) {
+          groups.push({
+            key: st,
+            title: st,
+            dotClass: STATUS_STYLE[st].dot,
+            items,
+          });
+        }
+      }
+      return groups;
+    }
+    const groups: {
+      key: string;
+      title: string;
+      dotClass?: string;
+      items: BugTicket[];
+    }[] = [];
+    for (const mod of BUG_MODULES) {
+      const items = visibleTickets.filter((t) => t.module === mod);
+      if (items.length) {
+        groups.push({ key: mod, title: mod, items });
+      }
+    }
+    return groups;
+  }, [groupBy, visibleTickets]);
+
+  const orderedVisibleTickets = React.useMemo(
+    () => groupedSections.flatMap((sec) => sec.items),
+    [groupedSections]
+  );
+
+  // Derive active selected ticket without useEffect setState
+  const effectiveSelectedTicket = React.useMemo(() => {
+    if (orderedVisibleTickets.length === 0) return null;
+    if (selectedRowNumber !== null) {
+      const match = orderedVisibleTickets.find(
+        (t) => t.rowNumber === selectedRowNumber
+      );
+      if (match) return match;
+    }
+    return orderedVisibleTickets[0];
+  }, [orderedVisibleTickets, selectedRowNumber]);
+
+  const selectedIndex = React.useMemo(() => {
+    if (!effectiveSelectedTicket) return -1;
+    return orderedVisibleTickets.findIndex(
+      (t) => t.rowNumber === effectiveSelectedTicket.rowNumber
+    );
+  }, [orderedVisibleTickets, effectiveSelectedTicket]);
+
+  const stepSelection = React.useCallback(
+    (delta: number) => {
+      if (orderedVisibleTickets.length === 0) return;
+      const nextIdx =
+        selectedIndex < 0
+          ? 0
+          : Math.max(
+              0,
+              Math.min(orderedVisibleTickets.length - 1, selectedIndex + delta)
+            );
+      setSelectedRowNumber(orderedVisibleTickets[nextIdx].rowNumber);
+    },
+    [orderedVisibleTickets, selectedIndex]
+  );
+
+  // Keyboard navigation: ArrowDown/j, ArrowUp/k, Escape
+  React.useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const active = document.activeElement as HTMLElement | null;
+      if (
+        active &&
+        (active.tagName === "INPUT" ||
+          active.tagName === "TEXTAREA" ||
+          active.tagName === "SELECT" ||
+          active.isContentEditable)
+      ) {
+        if (e.key === "Escape") {
+          active.blur();
+        }
+        return;
+      }
+
+      if (e.key === "Escape") {
+        if (mobileDetailOpen) setMobileDetailOpen(false);
+        else if (mobileFiltersOpen) setMobileFiltersOpen(false);
+        else if (showSettings) setShowSettings(false);
+        return;
+      }
+
+      if (e.key === "ArrowDown" || e.key === "j") {
+        e.preventDefault();
+        stepSelection(1);
+      } else if (e.key === "ArrowUp" || e.key === "k") {
+        e.preventDefault();
+        stepSelection(-1);
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    stepSelection,
+    mobileDetailOpen,
+    mobileFiltersOpen,
+    showSettings,
+  ]);
 
   const handleCopyWhatsApp = async () => {
     const mktLabel = market === "all" ? "All Markets" : market;
@@ -459,95 +778,571 @@ export function BugSheetsDashboard() {
     }
   };
 
+  const handleCopySingleWa = async (ticket: BugTicket) => {
+    const text = formatForWhatsApp([ticket], `Ticket #${ticket.rowNumber}`, "flat");
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedSingleRow(ticket.rowNumber);
+      setTimeout(() => setCopiedSingleRow(null), 1800);
+    } catch {
+      setError("Clipboard copy failed. Check browser permissions.");
+    }
+  };
+
   const handleCopyRowId = async (rowNumber: number) => {
     try {
       await navigator.clipboard.writeText(`#${rowNumber}`);
-      setCopiedRow(rowNumber);
-      setTimeout(() => setCopiedRow(null), 1200);
+      setCopiedRowPill(rowNumber);
+      setTimeout(() => setCopiedRowPill(null), 1400);
     } catch {
       // ignore
     }
   };
 
-  const toggleExpand = (rowNumber: number) => {
-    setExpandedRows((prev) => {
-      const next = new Set(prev);
-      if (next.has(rowNumber)) next.delete(rowNumber);
-      else next.add(rowNumber);
-      return next;
-    });
-  };
-
-  const applyPreset = (
-    preset: "id-open" | "all-open" | "live-link" | "creator-add" | "not-a-bug"
-  ) => {
-    setSearch("");
+  const resetAllFilters = () => {
+    setPeriod("last3");
+    setMarket("Indonesia");
+    setStatusFilter("open");
+    setModuleFilter("all");
     setRequestTypeFilter("all");
+    setSearch("");
+    setGroupBy("status");
     setSortDir("newest");
-    if (preset === "id-open") {
-      setPeriod("last3");
-      setMarket("Indonesia");
-      setStatusFilter("open");
-      setModuleFilter("all");
-      setGroupBy("status");
-    } else if (preset === "all-open") {
-      setPeriod("last3");
-      setMarket("all");
-      setStatusFilter("open");
-      setModuleFilter("all");
-      setGroupBy("module");
-    } else if (preset === "live-link") {
-      setPeriod("last3");
-      setMarket("Indonesia");
-      setStatusFilter("open");
-      setModuleFilter("Content & Live Link Upload");
-      setGroupBy("flat");
-    } else if (preset === "creator-add") {
-      setPeriod("last3");
-      setMarket("Indonesia");
-      setStatusFilter("open");
-      setModuleFilter("Add Creator to Campaign");
-      setGroupBy("flat");
-    } else if (preset === "not-a-bug") {
-      setPeriod("last3");
-      setMarket("Indonesia");
-      setStatusFilter("Not A Bug");
-      setModuleFilter("all");
-      setGroupBy("flat");
-    }
   };
 
-  const visibleTickets = filteredTickets.slice(0, renderLimit);
   const sheetUrl = resolvedSheetId
     ? `https://docs.google.com/spreadsheets/d/${resolvedSheetId}/edit`
     : null;
 
-  const groupedSections = React.useMemo(() => {
-    if (groupBy === "flat") {
-      return [{ key: "all", title: "All matching tickets", items: visibleTickets }];
+  const activeFilterChipsCount =
+    (period !== "last3" ? 1 : 0) +
+    (market !== "Indonesia" ? 1 : 0) +
+    (statusFilter !== "open" ? 1 : 0) +
+    (moduleFilter !== "all" ? 1 : 0) +
+    (requestTypeFilter !== "all" ? 1 : 0);
+
+  const renderSettingsPanel = () => (
+    <form
+      onSubmit={handleSaveSettings}
+      className="rounded-xl border border-[#E2E6EE] bg-white p-4 shadow-xs"
+    >
+      <div className="grid gap-3 sm:grid-cols-3">
+        <label className="flex flex-col gap-1 text-xs font-medium text-[#475063]">
+          Spreadsheet URL or ID
+          <input
+            type="text"
+            value={draftSheetId}
+            onChange={(e) => setDraftSheetId(e.target.value)}
+            placeholder="https://docs.google.com/spreadsheets/d/..."
+            className="h-9 rounded-lg border border-[#E2E6EE] bg-[#F6F7F9] px-3 font-mono text-xs text-[#141821] focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-xs font-medium text-[#475063]">
+          Sheet tab name
+          <input
+            type="text"
+            value={draftSheetTab}
+            onChange={(e) => setDraftSheetTab(e.target.value)}
+            placeholder="Bugs Management"
+            className="h-9 rounded-lg border border-[#E2E6EE] bg-[#F6F7F9] px-3 font-mono text-xs text-[#141821] focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-xs font-medium text-[#475063]">
+          Google OAuth Client ID
+          <input
+            type="text"
+            value={draftClientId}
+            onChange={(e) => setDraftClientId(e.target.value)}
+            placeholder="xxxx.apps.googleusercontent.com"
+            className="h-9 rounded-lg border border-[#E2E6EE] bg-[#F6F7F9] px-3 font-mono text-xs text-[#141821] focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
+          />
+        </label>
+      </div>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs text-[#5C6475]">
+          Saved in your browser storage only.
+        </span>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowSettings(false)}
+            className="h-8 cursor-pointer rounded-lg border border-[#E2E6EE] bg-white px-3 text-xs font-medium text-[#475063] hover:bg-[#F6F7F9]"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            className="h-8 cursor-pointer rounded-lg bg-[#1D4ED8] px-3 text-xs font-medium text-white hover:bg-[#1E40AF]"
+          >
+            Save & reload
+          </button>
+        </div>
+      </div>
+    </form>
+  );
+
+  const renderFilterRail = (onSelectMobile?: () => void) => {
+    const statusItems: {
+      key: StatusFilter;
+      label: string;
+      dotClass: string;
+    }[] = [
+      { key: "open", label: "Open", dotClass: "bg-[#1D4ED8]" },
+      { key: "Empty", label: "Empty", dotClass: STATUS_STYLE.Empty.dot },
+      { key: "To-Do", label: "To-Do", dotClass: STATUS_STYLE["To-Do"].dot },
+      {
+        key: "Need Clarity",
+        label: "Need Clarity",
+        dotClass: STATUS_STYLE["Need Clarity"].dot,
+      },
+      {
+        key: "In - Progress",
+        label: "In - Progress",
+        dotClass: STATUS_STYLE["In - Progress"].dot,
+      },
+      {
+        key: "Not A Bug",
+        label: "Not A Bug",
+        dotClass: STATUS_STYLE["Not A Bug"].dot,
+      },
+      { key: "Done", label: "Done", dotClass: STATUS_STYLE.Done.dot },
+      { key: "not_done", label: "All non-Done", dotClass: "bg-slate-600" },
+    ];
+
+    const visibleModules = BUG_MODULES.filter(
+      (m) => (moduleCounts.map.get(m) ?? 0) > 0 || moduleFilter === m
+    );
+
+    return (
+      <div className="space-y-5">
+        {/* Status list */}
+        <div>
+          <div className="mb-1.5 px-2 text-xs font-semibold text-[#5C6475]">
+            Status
+          </div>
+          <nav className="space-y-0.5" aria-label="Filter by status">
+            {statusItems.map((item) => {
+              const active = statusFilter === item.key;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => {
+                    setStatusFilter(item.key);
+                    onSelectMobile?.();
+                  }}
+                  className={cn(
+                    "flex w-full cursor-pointer items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors",
+                    active
+                      ? "bg-[#EFF6FF] font-semibold text-[#1D4ED8]"
+                      : "text-[#141821] hover:bg-white"
+                  )}
+                >
+                  <span className="flex items-center gap-2 truncate">
+                    <span
+                      className={cn("size-2 shrink-0 rounded-full", item.dotClass)}
+                    />
+                    <span className="truncate">{item.label}</span>
+                  </span>
+                  <span
+                    className={cn(
+                      "ml-2 font-mono text-xs tabular-nums",
+                      active ? "text-[#1D4ED8]" : "text-[#5C6475]"
+                    )}
+                  >
+                    {statusCounts[item.key] ?? 0}
+                  </span>
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Market list */}
+        <div>
+          <div className="mb-1.5 px-2 text-xs font-semibold text-[#5C6475]">
+            Market
+          </div>
+          <nav className="space-y-0.5" aria-label="Filter by market">
+            <button
+              type="button"
+              onClick={() => {
+                setMarket("all");
+                onSelectMobile?.();
+              }}
+              className={cn(
+                "flex w-full cursor-pointer items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors",
+                market === "all"
+                  ? "bg-[#EFF6FF] font-semibold text-[#1D4ED8]"
+                  : "text-[#141821] hover:bg-white"
+              )}
+            >
+              <span>All markets</span>
+              <span
+                className={cn(
+                  "font-mono text-xs tabular-nums",
+                  market === "all" ? "text-[#1D4ED8]" : "text-[#5C6475]"
+                )}
+              >
+                {marketCounts.total}
+              </span>
+            </button>
+            {marketCounts.entries.map(([mkt, cnt]) => {
+              const active = market === mkt;
+              return (
+                <button
+                  key={mkt}
+                  type="button"
+                  onClick={() => {
+                    setMarket(mkt);
+                    onSelectMobile?.();
+                  }}
+                  className={cn(
+                    "flex w-full cursor-pointer items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors",
+                    active
+                      ? "bg-[#EFF6FF] font-semibold text-[#1D4ED8]"
+                      : "text-[#141821] hover:bg-white"
+                  )}
+                >
+                  <span className="truncate">{mkt}</span>
+                  <span
+                    className={cn(
+                      "ml-2 font-mono text-xs tabular-nums",
+                      active ? "text-[#1D4ED8]" : "text-[#5C6475]"
+                    )}
+                  >
+                    {cnt}
+                  </span>
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Period select */}
+        <div>
+          <label className="block px-2 text-xs font-semibold text-[#5C6475]">
+            Period
+            <select
+              value={period}
+              onChange={(e) => setPeriod(e.target.value)}
+              className="mt-1.5 h-9 w-full rounded-lg border border-[#E2E6EE] bg-white px-2.5 text-[13px] font-medium text-[#141821] focus:border-[#1D4ED8] focus:outline-none"
+            >
+              <option value="last3">Last 3 months</option>
+              <option value="all">All time</option>
+              {availableMonths.map((ym) => (
+                <option key={ym} value={ym}>
+                  {formatMonthLabel(ym)}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        {/* Bug category list */}
+        <div>
+          <div className="mb-1.5 px-2 text-xs font-semibold text-[#5C6475]">
+            Bug category
+          </div>
+          <nav className="space-y-0.5" aria-label="Filter by bug category">
+            <button
+              type="button"
+              onClick={() => {
+                setModuleFilter("all");
+                onSelectMobile?.();
+              }}
+              className={cn(
+                "flex w-full cursor-pointer items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors",
+                moduleFilter === "all"
+                  ? "bg-[#EFF6FF] font-semibold text-[#1D4ED8]"
+                  : "text-[#141821] hover:bg-white"
+              )}
+            >
+              <span>All categories</span>
+              <span
+                className={cn(
+                  "font-mono text-xs tabular-nums",
+                  moduleFilter === "all" ? "text-[#1D4ED8]" : "text-[#5C6475]"
+                )}
+              >
+                {moduleCounts.total}
+              </span>
+            </button>
+            {visibleModules.map((mod) => {
+              const active = moduleFilter === mod;
+              const cnt = moduleCounts.map.get(mod) ?? 0;
+              return (
+                <button
+                  key={mod}
+                  type="button"
+                  onClick={() => {
+                    setModuleFilter(mod);
+                    onSelectMobile?.();
+                  }}
+                  className={cn(
+                    "flex w-full cursor-pointer items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors",
+                    active
+                      ? "bg-[#EFF6FF] font-semibold text-[#1D4ED8]"
+                      : "text-[#141821] hover:bg-white"
+                  )}
+                >
+                  <span className="truncate">{mod}</span>
+                  <span
+                    className={cn(
+                      "ml-2 font-mono text-xs tabular-nums",
+                      active ? "text-[#1D4ED8]" : "text-[#5C6475]"
+                    )}
+                  >
+                    {cnt}
+                  </span>
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Request type segmented control */}
+        <div>
+          <div className="mb-1.5 px-2 text-xs font-semibold text-[#5C6475]">
+            Type
+          </div>
+          <div className="grid grid-cols-3 overflow-hidden rounded-lg border border-[#E2E6EE] bg-white p-0.5 text-xs font-medium">
+            {(["all", "Bug", "Feature"] as const).map((tp) => {
+              const active = requestTypeFilter === tp;
+              return (
+                <button
+                  key={tp}
+                  type="button"
+                  onClick={() => setRequestTypeFilter(tp)}
+                  className={cn(
+                    "cursor-pointer rounded-md py-1 text-center transition-colors",
+                    active
+                      ? "bg-[#1D4ED8] text-white"
+                      : "text-[#475063] hover:bg-[#F6F7F9]"
+                  )}
+                >
+                  {tp === "all" ? "All" : tp}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderDetailPane = (ticket: BugTicket, isMobileDrawer: boolean) => {
+    const style = STATUS_STYLE[ticket.status];
+    const detailItems: { label: string; value: string; mono?: boolean }[] = [
+      { label: "Reporter", value: ticket.reporter || "-", mono: true },
+    ];
+    if (ticket.rawCategory) {
+      detailItems.push({ label: "Sheet category", value: ticket.rawCategory });
     }
-    if (groupBy === "status") {
-      const groups: { key: string; title: string; badgeClass?: string; items: BugTicket[] }[] = [];
-      for (const st of STATUS_ORDER) {
-        const items = visibleTickets.filter((t) => t.status === st);
-        if (items.length) {
-          groups.push({ key: st, title: st, badgeClass: statusTone(st), items });
-        }
-      }
-      return groups;
+    if (ticket.descriptionSwapped) {
+      detailItems.push({
+        label: "Source note",
+        value: "Description read from Category column",
+      });
     }
-    const groups: { key: string; title: string; badgeClass?: string; items: BugTicket[] }[] = [];
-    for (const mod of BUG_MODULES) {
-      const items = visibleTickets.filter((t) => t.module === mod);
-      if (items.length) {
-        groups.push({ key: mod, title: mod, items });
-      }
+    if (ticket.ccEmail) {
+      detailItems.push({ label: "CC email", value: ticket.ccEmail, mono: true });
     }
-    return groups;
-  }, [groupBy, visibleTickets]);
+    if (ticket.assignedTo) {
+      detailItems.push({ label: "Assigned to", value: ticket.assignedTo });
+    }
+    if (ticket.deadline) {
+      detailItems.push({ label: "Deadline", value: ticket.deadline, mono: true });
+    }
+    if (ticket.resolvedDate) {
+      detailItems.push({
+        label: "Resolved date",
+        value: ticket.resolvedDate,
+        mono: true,
+      });
+    }
+
+    return (
+      <div className="flex flex-col">
+        {/* Top bar inside detail pane */}
+        <div className="flex items-center justify-between gap-2 border-b border-[#ECEFF4] pb-3">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleCopyRowId(ticket.rowNumber)}
+              title="Click to copy row number"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[#E2E6EE] bg-[#F6F7F9] px-2.5 py-1 font-mono text-xs font-semibold text-[#141821] hover:border-[#1D4ED8]"
+            >
+              <span>#{ticket.rowNumber}</span>
+              {copiedRowPill === ticket.rowNumber ? (
+                <Check className="size-3.5 text-emerald-600" />
+              ) : (
+                <Copy className="size-3 text-[#5C6475]" />
+              )}
+            </button>
+            <div className="inline-flex items-center rounded-md border border-[#E2E6EE] bg-white">
+              <button
+                type="button"
+                onClick={() => stepSelection(-1)}
+                disabled={selectedIndex <= 0}
+                aria-label="Previous ticket"
+                className="flex h-7 w-7 cursor-pointer items-center justify-center border-r border-[#E2E6EE] text-[#475063] hover:bg-[#F6F7F9] disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <ChevronUp className="size-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => stepSelection(1)}
+                disabled={
+                  selectedIndex < 0 ||
+                  selectedIndex >= orderedVisibleTickets.length - 1
+                }
+                aria-label="Next ticket"
+                className="flex h-7 w-7 cursor-pointer items-center justify-center text-[#475063] hover:bg-[#F6F7F9] disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <ChevronDown className="size-4" />
+              </button>
+            </div>
+          </div>
+
+          {isMobileDrawer && (
+            <button
+              type="button"
+              onClick={() => setMobileDetailOpen(false)}
+              aria-label="Close ticket details"
+              className="flex size-8 cursor-pointer items-center justify-center rounded-lg border border-[#E2E6EE] text-[#475063] hover:bg-[#F6F7F9]"
+            >
+              <X className="size-4" />
+            </button>
+          )}
+        </div>
+
+        {/* Status, Market, Date, Request type */}
+        <div className="mt-3.5 flex flex-wrap items-center gap-2">
+          <span
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium",
+              style.pill
+            )}
+          >
+            <span className={cn("size-1.5 rounded-full", style.dot)} />
+            {ticket.status}
+          </span>
+          <span className="inline-flex items-center rounded-full border border-[#E2E6EE] bg-[#F6F7F9] px-2.5 py-0.5 text-xs font-medium text-[#141821]">
+            {ticket.market}
+          </span>
+          <span className="font-mono text-xs text-[#5C6475]">
+            {ticket.dateIso || ticket.timestampRaw || "No date"}
+          </span>
+          {ticket.requestType === "Feature" && (
+            <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-800">
+              Feature
+            </span>
+          )}
+        </div>
+
+        {/* Bug category heading */}
+        <h2 className="mt-3.5 text-base font-semibold leading-snug tracking-[-0.015em] [font-variation-settings:normal] text-[#141821]">
+          {ticket.module}
+        </h2>
+
+        {/* Full description */}
+        <div className="mt-3 max-w-[68ch] whitespace-pre-line break-words text-[15px] leading-[1.68] text-[#141821]">
+          {ticket.displayText}
+        </div>
+
+        {/* Vendor remark */}
+        {ticket.remarks && (
+          <div className="mt-4 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] p-3.5">
+            <div className="text-xs font-semibold text-amber-900">
+              Vendor remark
+            </div>
+            <p className="mt-1 whitespace-pre-line break-words text-sm leading-relaxed text-amber-950">
+              {ticket.remarks}
+            </p>
+          </div>
+        )}
+
+        {/* Attachments */}
+        {ticket.mediaLinks.length > 0 && (
+          <div className="mt-4">
+            <div className="text-xs font-semibold text-[#475063]">
+              Attachments
+            </div>
+            <div className="mt-1.5 flex flex-wrap gap-2">
+              {ticket.mediaLinks.map((url, idx) => (
+                <a
+                  key={url}
+                  href={url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#E2E6EE] bg-[#F6F7F9] px-3 py-1.5 text-xs font-medium text-[#141821] hover:border-[#1D4ED8] hover:bg-white"
+                >
+                  <Paperclip className="size-3.5 text-[#5C6475]" />
+                  Drive file {idx + 1}
+                  <ExternalLink className="size-3 text-[#5C6475]" />
+                </a>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Ticket details key-value grid */}
+        <div className="mt-5 border-t border-[#ECEFF4] pt-4">
+          <div className="text-xs font-semibold text-[#475063]">
+            Ticket details
+          </div>
+          <dl className="mt-2.5 grid grid-cols-1 gap-y-2 text-xs sm:grid-cols-[110px_1fr] sm:gap-x-3">
+            {detailItems.map((item) => (
+              <React.Fragment key={item.label}>
+                <dt className="font-medium text-[#5C6475]">{item.label}</dt>
+                <dd
+                  className={cn(
+                    "break-words text-[#141821]",
+                    item.mono && "font-mono"
+                  )}
+                >
+                  {item.value}
+                </dd>
+              </React.Fragment>
+            ))}
+          </dl>
+        </div>
+
+        {/* Bottom action bar */}
+        <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-[#ECEFF4] pt-4">
+          <button
+            type="button"
+            onClick={() => void handleCopySingleWa(ticket)}
+            className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3.5 text-xs font-medium text-white hover:bg-[#1E40AF]"
+          >
+            {copiedSingleRow === ticket.rowNumber ? (
+              <Check className="size-3.5" />
+            ) : (
+              <Copy className="size-3.5" />
+            )}
+            {copiedSingleRow === ticket.rowNumber
+              ? "Copied for WA"
+              : "Copy this ticket for WA"}
+          </button>
+          {sheetUrl && (
+            <a
+              href={sheetUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E2E6EE] bg-white px-3 text-xs font-medium text-[#141821] hover:bg-[#F6F7F9]"
+            >
+              <ExternalLink className="size-3.5 text-[#5C6475]" />
+              Open Google Sheet
+            </a>
+          )}
+        </div>
+      </div>
+    );
+  };
 
   return (
-    <div className="min-h-screen px-4 py-6 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-[#F6F7F9] text-[14px] leading-normal text-[#141821]">
       <Script
         src="https://accounts.google.com/gsi/client"
         strategy="afterInteractive"
@@ -558,396 +1353,269 @@ export function BugSheetsDashboard() {
           )
         }
       />
-      <div className="mx-auto max-w-6xl space-y-5">
-        {/* Header Bar */}
-        <header className="rounded-base border-2 border-border bg-secondary-background p-4 shadow-shadow sm:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-2xl sm:text-3xl">Bug Sheets Viewer</h1>
-                <Badge className="bg-mint font-mono text-xs font-bold">
-                  READ-ONLY
-                </Badge>
-                {lastSynced && (
-                  <span className="font-mono text-xs text-neutral-600">
-                    Synced {lastSynced} ({tickets.length} rows)
-                  </span>
-                )}
+
+      {!accessToken ? (
+        <main className="flex min-h-screen flex-col items-center justify-center px-4 py-12">
+          <section className="w-full max-w-md rounded-xl border border-[#E2E6EE] bg-white p-7 shadow-xs">
+            <div className="flex items-center gap-3">
+              <div className="flex size-10 items-center justify-center rounded-lg border border-[#E2E6EE] bg-[#F6F7F9] text-[#1D4ED8]">
+                <ShieldCheck className="size-5" />
               </div>
-              <p className="mt-1 text-sm text-neutral-700">
-                Live Google Sheets view with locked GSheet row numbers (#row). No
-                sheet data is stored on any server.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {accessToken && (
-                <>
-                  <Button
-                    size="sm"
-                    variant="default"
-                    onClick={handleCopyWhatsApp}
-                    disabled={filteredTickets.length === 0}
-                  >
-                    {copiedWa ? <Check /> : <Copy />}
-                    {copiedWa ? "Copied for WA" : `Copy WA (${filteredTickets.length})`}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="neutral"
-                    onClick={() =>
-                      void fetchSheetData(accessToken, resolvedSheetId, sheetTab)
-                    }
-                    disabled={loading}
-                  >
-                    <RefreshCw className={cn(loading && "animate-spin")} />
-                    Refresh
-                  </Button>
-                </>
-              )}
-              {sheetUrl && (
-                <a
-                  href={sheetUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex h-9 items-center gap-1.5 rounded-base border-2 border-border bg-secondary-background px-3 text-sm font-bold shadow-shadow transition-transform hover:translate-x-boxShadowX hover:translate-y-boxShadowY hover:shadow-none"
-                >
-                  <ExternalLink className="size-4" />
-                  Sheet
-                </a>
-              )}
-              <Button
-                size="sm"
-                variant="neutral"
-                onClick={() => setShowSettings((v) => !v)}
-              >
-                <Settings />
-                Settings
-              </Button>
-              {accessToken && (
-                <Button size="sm" variant="dark" onClick={handleSignOut}>
-                  <LogOut />
-                  Sign out
-                </Button>
-              )}
-            </div>
-          </div>
-
-          {/* Collapsible Settings Drawer */}
-          {showSettings && (
-            <form
-              onSubmit={handleSaveSettings}
-              className="mt-4 grid gap-3 rounded-base border-2 border-border bg-background p-4 sm:grid-cols-3"
-            >
-              <label className="flex flex-col gap-1 text-xs font-bold">
-                Spreadsheet URL or ID
-                <input
-                  type="text"
-                  value={sheetIdInput}
-                  onChange={(e) => setSheetIdInput(e.target.value)}
-                  placeholder="https://docs.google.com/spreadsheets/d/..."
-                  className="rounded-base border-2 border-border bg-secondary-background px-3 py-2 font-mono text-xs font-normal"
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-xs font-bold">
-                Sheet Tab Name
-                <input
-                  type="text"
-                  value={sheetTab}
-                  onChange={(e) => setSheetTab(e.target.value)}
-                  placeholder="Bugs Management"
-                  className="rounded-base border-2 border-border bg-secondary-background px-3 py-2 font-mono text-xs font-normal"
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-xs font-bold">
-                Google OAuth Client ID
-                <input
-                  type="text"
-                  value={clientId}
-                  onChange={(e) => setClientId(e.target.value)}
-                  placeholder="xxxx.apps.googleusercontent.com"
-                  className="rounded-base border-2 border-border bg-secondary-background px-3 py-2 font-mono text-xs font-normal"
-                />
-              </label>
-              <div className="flex items-center justify-between gap-2 sm:col-span-3">
-                <span className="text-xs text-neutral-700">
-                  Saved locally in your browser only.
-                </span>
-                <div className="flex gap-2">
-                  <Button
-                    size="sm"
-                    variant="neutral"
-                    onClick={() => setShowSettings(false)}
-                  >
-                    Cancel
-                  </Button>
-                  <Button size="sm" variant="default" type="submit">
-                    Save & Reload
-                  </Button>
-                </div>
+              <div>
+                <h1 className="text-xl font-semibold leading-tight tracking-[-0.015em] [font-variation-settings:normal] text-[#141821]">
+                  Bug Sheets
+                </h1>
+                <p className="text-xs text-[#5C6475]">{activeSheetTab}</p>
               </div>
-            </form>
-          )}
-        </header>
-
-        {/* Error Banner */}
-        {error && (
-          <div className="flex items-start justify-between gap-3 rounded-base border-2 border-border bg-coral p-4 text-sm font-bold shadow-shadow">
-            <span>{error}</span>
-            <button
-              type="button"
-              onClick={() => setError(null)}
-              className="shrink-0 cursor-pointer rounded border-2 border-border bg-secondary-background p-1"
-              aria-label="Dismiss error"
-            >
-              <X className="size-4" />
-            </button>
-          </div>
-        )}
-
-        {/* Signed-out Gate */}
-        {!accessToken ? (
-          <section className="mx-auto max-w-xl rounded-base border-2 border-border bg-secondary-background p-6 text-center shadow-shadow sm:p-8">
-            <div className="mx-auto mb-4 flex size-12 items-center justify-center rounded-base border-2 border-border bg-main shadow-sm">
-              <ShieldCheck className="size-6" />
             </div>
-            <h2 className="text-xl sm:text-2xl">Connect your Google account</h2>
-            <p className="mt-2 text-sm text-neutral-700">
-              Sign in with the Google account that has view access to{" "}
-              <span className="font-mono font-bold">{sheetTab}</span>. Data loads
-              directly in your browser using Google Sheets read-only access.
+
+            <p className="mt-4 text-sm leading-relaxed text-[#475063]">
+              Read-only triage view connected to your Google account. Your
+              session stays active for 1 hour across page refreshes.
             </p>
-            <div className="mt-5 flex flex-wrap justify-center gap-3">
-              <Button
-                size="lg"
-                variant="default"
+
+            {error && (
+              <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs leading-relaxed text-red-800">
+                {error}
+              </div>
+            )}
+
+            <div className="mt-5">
+              <button
+                type="button"
                 onClick={() => handleSignIn("select_account")}
                 disabled={!gisReady || loading}
+                className="flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] px-4 text-sm font-medium text-white transition-colors hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-60"
               >
-                <LogIn />
+                <LogIn className="size-4" />
                 {gisReady ? "Sign in with Google" : "Loading Google Sign-In..."}
-              </Button>
+              </button>
             </div>
-            <p
-              className="mt-4 font-mono text-xs text-neutral-600"
-              suppressHydrationWarning
-            >
-              Sheet ID: {resolvedSheetId || "(not set)"}
-            </p>
+
+            <div className="mt-5 border-t border-[#ECEFF4] pt-4">
+              <button
+                type="button"
+                onClick={toggleSettings}
+                className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-[#475063] hover:text-[#141821]"
+              >
+                <Settings className="size-3.5" />
+                Sheet settings
+                {showSettings ? (
+                  <ChevronUp className="size-3.5" />
+                ) : (
+                  <ChevronDown className="size-3.5" />
+                )}
+              </button>
+
+              {showSettings && (
+                <div className="mt-3">{renderSettingsPanel()}</div>
+              )}
+            </div>
           </section>
-        ) : (
-          <>
-            {/* Quick Presets */}
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1 text-xs font-bold uppercase tracking-wide text-neutral-700">
-                <Filter className="size-3.5" />
-                Quick views:
-              </span>
-              <button
-                type="button"
-                onClick={() => applyPreset("id-open")}
-                className="cursor-pointer rounded-base border-2 border-border bg-secondary-background px-3 py-1 text-xs font-bold shadow-sm transition-transform hover:bg-main"
-              >
-                Indonesia Open (3 mo)
-              </button>
-              <button
-                type="button"
-                onClick={() => applyPreset("all-open")}
-                className="cursor-pointer rounded-base border-2 border-border bg-secondary-background px-3 py-1 text-xs font-bold shadow-sm transition-transform hover:bg-main"
-              >
-                All Markets Open (3 mo)
-              </button>
-              <button
-                type="button"
-                onClick={() => applyPreset("live-link")}
-                className="cursor-pointer rounded-base border-2 border-border bg-secondary-background px-3 py-1 text-xs font-bold shadow-sm transition-transform hover:bg-main"
-              >
-                ID Live Link Issues
-              </button>
-              <button
-                type="button"
-                onClick={() => applyPreset("creator-add")}
-                className="cursor-pointer rounded-base border-2 border-border bg-secondary-background px-3 py-1 text-xs font-bold shadow-sm transition-transform hover:bg-main"
-              >
-                ID Add Creator Issues
-              </button>
-              <button
-                type="button"
-                onClick={() => applyPreset("not-a-bug")}
-                className="cursor-pointer rounded-base border-2 border-border bg-secondary-background px-3 py-1 text-xs font-bold shadow-sm transition-transform hover:bg-main"
-              >
-                ID Not A Bug Review
-              </button>
-            </div>
+        </main>
+      ) : (
+        <>
+          {/* Sticky Top Bar */}
+          <header className="sticky top-0 z-30 h-14 border-b border-[#E2E6EE] bg-white">
+            <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6">
+              <div className="flex min-w-0 items-baseline gap-3">
+                <h1 className="whitespace-nowrap text-base font-semibold leading-none tracking-[-0.015em] [font-variation-settings:normal] text-[#141821]">
+                  Bug Sheets
+                </h1>
+                <span className="hidden truncate font-mono text-xs text-[#5C6475] sm:inline">
+                  {lastSynced
+                    ? `Synced ${lastSynced} (${tickets.length} rows)`
+                    : "Read-only"}
+                </span>
+              </div>
 
-            {/* Clickable Status KPI Strip */}
-            <section className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-7">
-              {(
-                [
-                  { key: "open", label: "Open", tone: "bg-secondary-background" },
-                  { key: "Empty", label: "Empty", tone: "bg-coral" },
-                  { key: "To-Do", label: "To-Do", tone: "bg-main" },
-                  { key: "Need Clarity", label: "Need Clarity", tone: "bg-violet" },
-                  {
-                    key: "In - Progress",
-                    label: "In - Progress",
-                    tone: "bg-sky-300",
-                  },
-                  {
-                    key: "Not A Bug",
-                    label: "Not A Bug",
-                    tone: "bg-neutral-200",
-                  },
-                  { key: "Done", label: "Done", tone: "bg-mint" },
-                ] as const
-              ).map((card) => {
-                const active = statusFilter === card.key;
-                return (
+              {/* Search */}
+              <div className="relative flex-1 max-w-md">
+                <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-[#5C6475]" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search #row, campaign, KOL, email, remarks..."
+                  className="h-9 w-full rounded-lg border border-[#E2E6EE] bg-[#F6F7F9] pr-8 pl-9 text-sm text-[#141821] placeholder:text-[#5C6475] focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
+                />
+                {search && (
                   <button
-                    key={card.key}
                     type="button"
-                    onClick={() => setStatusFilter(card.key)}
-                    className={cn(
-                      "cursor-pointer rounded-base border-2 border-border p-3 text-left transition-transform",
-                      card.tone,
-                      active
-                        ? "translate-x-[2px] translate-y-[2px] ring-2 ring-black ring-offset-2"
-                        : "shadow-sm hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-none"
-                    )}
+                    onClick={() => setSearch("")}
+                    aria-label="Clear search"
+                    className="absolute top-1/2 right-2.5 -translate-y-1/2 cursor-pointer text-[#5C6475] hover:text-[#141821]"
                   >
-                    <div className="text-xs font-bold uppercase tracking-tight">
-                      {card.label}
-                    </div>
-                    <div className="mt-1 font-mono text-2xl font-extrabold leading-none">
-                      {statusCounts[card.key] ?? 0}
-                    </div>
+                    <X className="size-4" />
                   </button>
-                );
-              })}
-            </section>
+                )}
+              </div>
 
-            {/* Filter & Search Toolbar */}
-            <section className="space-y-3 rounded-base border-2 border-border bg-secondary-background p-4 shadow-shadow">
-              <div className="grid gap-3 md:grid-cols-12">
-                {/* Search */}
-                <div className="relative md:col-span-5">
-                  <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-neutral-600" />
-                  <input
-                    type="text"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search #row, campaign, KOL, email, remarks..."
-                    className="h-10 w-full rounded-base border-2 border-border bg-background pr-8 pl-9 text-sm font-medium focus:bg-secondary-background focus:outline-none"
+              {/* Right actions */}
+              <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+                <button
+                  type="button"
+                  onClick={() => setMobileFiltersOpen(true)}
+                  className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-[#E2E6EE] bg-white px-2.5 text-xs font-medium text-[#141821] hover:bg-[#F6F7F9] lg:hidden"
+                >
+                  <SlidersHorizontal className="size-3.5" />
+                  <span>Filters</span>
+                  {activeFilterChipsCount > 0 && (
+                    <span className="rounded-full bg-[#EFF6FF] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#1D4ED8]">
+                      {activeFilterChipsCount}
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void handleCopyWhatsApp()}
+                  disabled={filteredTickets.length === 0}
+                  className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3 text-xs font-medium text-white transition-colors hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
+                >
+                  {copiedWa ? (
+                    <Check className="size-3.5" />
+                  ) : (
+                    <Copy className="size-3.5" />
+                  )}
+                  <span>
+                    {copiedWa
+                      ? "Copied"
+                      : `Copy WA (${filteredTickets.length})`}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    void fetchSheetData(
+                      accessToken,
+                      resolvedSheetId,
+                      activeSheetTab
+                    )
+                  }
+                  disabled={loading}
+                  title="Refresh from Google Sheets"
+                  className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-[#E2E6EE] bg-white px-2.5 text-xs font-medium text-[#141821] hover:bg-[#F6F7F9] disabled:opacity-50 sm:px-3"
+                >
+                  <RefreshCw
+                    className={cn("size-3.5", loading && "animate-spin")}
                   />
-                  {search && (
+                  <span className="hidden md:inline">Refresh</span>
+                </button>
+
+                {sheetUrl && (
+                  <a
+                    href={sheetUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Open Google Sheet"
+                    className="hidden h-9 items-center gap-1.5 rounded-lg border border-[#E2E6EE] bg-white px-3 text-xs font-medium text-[#141821] hover:bg-[#F6F7F9] md:inline-flex"
+                  >
+                    <ExternalLink className="size-3.5 text-[#5C6475]" />
+                    <span>Sheet</span>
+                  </a>
+                )}
+
+                <button
+                  type="button"
+                  onClick={toggleSettings}
+                  aria-label="Sheet settings"
+                  title="Sheet settings"
+                  className={cn(
+                    "flex size-9 cursor-pointer items-center justify-center rounded-lg border border-[#E2E6EE] hover:bg-[#F6F7F9]",
+                    showSettings ? "bg-[#EFF6FF] text-[#1D4ED8]" : "bg-white text-[#475063]"
+                  )}
+                >
+                  <Settings className="size-4" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  title="Sign out"
+                  className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-[#E2E6EE] bg-white px-2.5 text-xs font-medium text-[#475063] hover:bg-[#F6F7F9] sm:px-3"
+                >
+                  <LogOut className="size-3.5" />
+                  <span className="hidden sm:inline">Sign out</span>
+                </button>
+              </div>
+            </div>
+          </header>
+
+          {/* Settings & Error Banners */}
+          {(showSettings || error) && (
+            <div className="mx-auto max-w-[1440px] space-y-3 px-4 pt-3 sm:px-6">
+              {showSettings && renderSettingsPanel()}
+              {error && (
+                <div className="flex items-start justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+                  <span>{error}</span>
+                  <button
+                    type="button"
+                    onClick={() => setError(null)}
+                    aria-label="Dismiss error"
+                    className="shrink-0 cursor-pointer rounded-md p-1 hover:bg-red-100"
+                  >
+                    <X className="size-4" />
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 3-Zone Triage Workbench */}
+          <div className="mx-auto flex max-w-[1440px] items-start gap-5 px-4 py-4 sm:px-6">
+            {/* Zone 1: Left Filter Rail (Desktop lg+) */}
+            <aside className="sticky top-[72px] hidden max-h-[calc(100vh-88px)] w-60 shrink-0 overflow-y-auto pr-1 lg:block">
+              {renderFilterRail()}
+            </aside>
+
+            {/* Zone 2: Center Ticket List */}
+            <main className="min-w-0 flex-1 overflow-hidden rounded-xl border border-[#E2E6EE] bg-white">
+              {/* List Header */}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E6EE] bg-white px-4 py-2.5">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-[#475063]">
+                  <span className="font-semibold text-[#141821] tabular-nums">
+                    {filteredTickets.length}{" "}
+                    {filteredTickets.length === 1 ? "ticket" : "tickets"}
+                  </span>
+                  {visibleTickets.length < filteredTickets.length && (
+                    <span className="text-[#5C6475]">
+                      (showing {visibleTickets.length})
+                    </span>
+                  )}
+                  {(activeFilterChipsCount > 0 || search) && (
                     <button
                       type="button"
-                      onClick={() => setSearch("")}
-                      className="absolute top-1/2 right-2.5 -translate-y-1/2 cursor-pointer text-neutral-600 hover:text-black"
-                      aria-label="Clear search"
+                      onClick={resetAllFilters}
+                      className="cursor-pointer font-medium text-[#1D4ED8] hover:underline"
                     >
-                      <X className="size-4" />
+                      Reset
                     </button>
                   )}
                 </div>
 
-                {/* Period */}
-                <select
-                  value={period}
-                  onChange={(e) => setPeriod(e.target.value)}
-                  aria-label="Filter period"
-                  className="h-10 rounded-base border-2 border-border bg-background px-3 text-sm font-bold md:col-span-2"
-                >
-                  <option value="last3">Last 3 Months</option>
-                  <option value="all">All Time</option>
-                  {availableMonths.map((ym) => (
-                    <option key={ym} value={ym}>
-                      {formatMonthLabel(ym)}
-                    </option>
-                  ))}
-                </select>
-
-                {/* Module */}
-                <select
-                  value={moduleFilter}
-                  onChange={(e) => setModuleFilter(e.target.value)}
-                  aria-label="Filter bug module"
-                  className="h-10 rounded-base border-2 border-border bg-background px-3 text-sm font-bold md:col-span-3"
-                >
-                  <option value="all">All Bug Categories</option>
-                  {BUG_MODULES.map((m) => (
-                    <option key={m} value={m}>
-                      {m} ({moduleCounts.get(m) ?? 0})
-                    </option>
-                  ))}
-                </select>
-
-                {/* Request Type */}
-                <select
-                  value={requestTypeFilter}
-                  onChange={(e) => setRequestTypeFilter(e.target.value)}
-                  aria-label="Filter request type"
-                  className="h-10 rounded-base border-2 border-border bg-background px-3 text-sm font-bold md:col-span-2"
-                >
-                  <option value="all">Bug + Feature</option>
-                  <option value="Bug">Bug only</option>
-                  <option value="Feature">Feature only</option>
-                </select>
-              </div>
-
-              {/* Market Pills + Group/Sort Controls */}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t-2 border-border pt-3">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setMarket("all")}
-                    className={cn(
-                      "cursor-pointer rounded-base border-2 border-border px-2.5 py-1 text-xs font-bold",
-                      market === "all"
-                        ? "bg-foreground text-secondary-background"
-                        : "bg-background hover:bg-main"
-                    )}
-                  >
-                    All ({marketCounts.reduce((acc, [, c]) => acc + c, 0)})
-                  </button>
-                  {marketCounts.map(([mkt, cnt]) => (
-                    <button
-                      key={mkt}
-                      type="button"
-                      onClick={() => setMarket(mkt)}
-                      className={cn(
-                        "cursor-pointer rounded-base border-2 border-border px-2.5 py-1 text-xs font-bold",
-                        market === mkt
-                          ? "bg-foreground text-secondary-background"
-                          : "bg-background hover:bg-main"
-                      )}
-                    >
-                      {mkt} ({cnt})
-                    </button>
-                  ))}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="inline-flex overflow-hidden rounded-base border-2 border-border text-xs font-bold">
+                <div className="flex items-center gap-2">
+                  <div className="inline-flex overflow-hidden rounded-lg border border-[#E2E6EE] bg-[#F6F7F9] p-0.5 text-xs font-medium">
                     {(
                       [
-                        { id: "status", label: "By Status" },
-                        { id: "module", label: "By Category" },
+                        { id: "status", label: "By status" },
+                        { id: "module", label: "By category" },
                         { id: "flat", label: "Flat" },
                       ] as const
-                    ).map((m) => (
+                    ).map((mode) => (
                       <button
-                        key={m.id}
+                        key={mode.id}
                         type="button"
-                        onClick={() => setGroupBy(m.id)}
+                        onClick={() => setGroupBy(mode.id)}
                         className={cn(
-                          "cursor-pointer border-r-2 border-border px-2.5 py-1 last:border-r-0",
-                          groupBy === m.id
-                            ? "bg-main text-foreground"
-                            : "bg-secondary-background hover:bg-background"
+                          "cursor-pointer rounded-md px-2.5 py-1 transition-colors",
+                          groupBy === mode.id
+                            ? "bg-white font-semibold text-[#141821] shadow-2xs"
+                            : "text-[#5C6475] hover:text-[#141821]"
                         )}
                       >
-                        {m.label}
+                        {mode.label}
                       </button>
                     ))}
                   </div>
@@ -957,217 +1625,218 @@ export function BugSheetsDashboard() {
                     onClick={() =>
                       setSortDir((d) => (d === "newest" ? "oldest" : "newest"))
                     }
-                    className="cursor-pointer rounded-base border-2 border-border bg-secondary-background px-2.5 py-1 text-xs font-bold hover:bg-main"
+                    className="h-7 cursor-pointer rounded-lg border border-[#E2E6EE] bg-white px-2.5 text-xs font-medium text-[#475063] hover:bg-[#F6F7F9]"
                   >
-                    {sortDir === "newest" ? "Newest first" : "Oldest first"}
+                    {sortDir === "newest" ? "Newest" : "Oldest"}
                   </button>
                 </div>
               </div>
-            </section>
 
-            {/* Results Counter */}
-            <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-sm font-bold">
-              <span>
-                Showing {visibleTickets.length} of {filteredTickets.length} tickets
-                {statusFilter === "not_done" ? " (excluding Done)" : ""}
-              </span>
-              {statusFilter !== "not_done" && (
-                <button
-                  type="button"
-                  onClick={() => setStatusFilter("not_done")}
-                  className="text-link cursor-pointer text-xs"
-                >
-                  Include Not A Bug ({statusCounts.not_done} non-Done)
-                </button>
-              )}
-            </div>
+              {/* Ticket rows or empty/loading */}
+              {loading && tickets.length === 0 ? (
+                <div className="p-10 text-center text-sm text-[#5C6475]">
+                  Loading rows from Google Sheets...
+                </div>
+              ) : filteredTickets.length === 0 ? (
+                <div className="p-10 text-center">
+                  <p className="text-sm font-medium text-[#141821]">
+                    No tickets match these filters.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={resetAllFilters}
+                    className="mt-3 inline-flex h-8 cursor-pointer items-center rounded-lg bg-[#1D4ED8] px-3 text-xs font-medium text-white hover:bg-[#1E40AF]"
+                  >
+                    Reset filters
+                  </button>
+                </div>
+              ) : (
+                <div>
+                  {groupedSections.map((section) => (
+                    <section key={section.key}>
+                      {groupBy !== "flat" && (
+                        <div className="sticky top-0 z-10 flex items-center justify-between border-y border-[#E2E6EE] bg-[#F8F9FB] px-4 py-2 text-xs font-semibold text-[#475063] first:border-t-0">
+                          <span className="flex items-center gap-2">
+                            {section.dotClass && (
+                              <span
+                                className={cn(
+                                  "size-2 rounded-full",
+                                  section.dotClass
+                                )}
+                              />
+                            )}
+                            <span>{section.title}</span>
+                          </span>
+                          <span className="font-mono tabular-nums text-[#5C6475]">
+                            {section.items.length}
+                          </span>
+                        </div>
+                      )}
 
-            {/* Loading State */}
-            {loading && tickets.length === 0 ? (
-              <div className="rounded-base border-2 border-border bg-secondary-background p-8 text-center font-bold shadow-shadow">
-                Loading rows from Google Sheets...
-              </div>
-            ) : filteredTickets.length === 0 ? (
-              <div className="rounded-base border-2 border-border bg-secondary-background p-8 text-center shadow-shadow">
-                <p className="font-bold">No tickets match the current filters.</p>
-                <Button
-                  size="sm"
-                  variant="default"
-                  className="mt-3"
-                  onClick={() => {
-                    setSearch("");
-                    setModuleFilter("all");
-                    setRequestTypeFilter("all");
-                    setStatusFilter("all");
-                    setMarket("all");
-                    setPeriod("all");
-                  }}
-                >
-                  Reset all filters
-                </Button>
-              </div>
-            ) : (
-              <div className="space-y-6">
-                {groupedSections.map((section) => (
-                  <section key={section.key} className="space-y-3">
-                    {groupBy !== "flat" && (
-                      <div className="flex items-center gap-2 border-b-2 border-border pb-1.5">
-                        <h2 className="text-lg sm:text-xl">{section.title}</h2>
-                        <Badge
-                          className={cn(
-                            "font-mono font-bold",
-                            section.badgeClass ?? "bg-secondary-background"
-                          )}
-                        >
-                          {section.items.length}
-                        </Badge>
-                      </div>
-                    )}
+                      <div className="divide-y divide-[#ECEFF4]">
+                        {section.items.map((t) => {
+                          const isSelected =
+                            effectiveSelectedTicket?.rowNumber === t.rowNumber;
+                          const dotClass = STATUS_STYLE[t.status].dot;
 
-                    <div className="grid gap-3">
-                      {section.items.map((t) => {
-                        const isLong = t.displayText.length > 340;
-                        const expanded = expandedRows.has(t.rowNumber);
-                        const shownText =
-                          isLong && !expanded
-                            ? `${t.displayText.slice(0, 340).trimEnd()}...`
-                            : t.displayText;
-
-                        return (
-                          <article
-                            key={t.rowNumber}
-                            className="rounded-base border-2 border-border bg-secondary-background p-4 shadow-sm"
-                          >
-                            {/* Ticket Header */}
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => void handleCopyRowId(t.rowNumber)}
-                                  title="Click to copy GSheet row number"
-                                  className="inline-flex cursor-pointer items-center gap-1 rounded-base border-2 border-border bg-foreground px-2 py-0.5 font-mono text-xs font-bold text-secondary-background hover:bg-main hover:text-foreground"
-                                >
-                                  #{t.rowNumber}
-                                  {copiedRow === t.rowNumber && (
-                                    <Check className="size-3" />
+                          return (
+                            <button
+                              key={t.rowNumber}
+                              type="button"
+                              onClick={() => {
+                                setSelectedRowNumber(t.rowNumber);
+                                setMobileDetailOpen(true);
+                              }}
+                              className={cn(
+                                "w-full cursor-pointer border-l-2 px-4 py-3 text-left transition-colors",
+                                isSelected
+                                  ? "border-l-[#1D4ED8] bg-[#EFF6FF]/70"
+                                  : "border-l-transparent bg-white hover:bg-[#F8FAFC]"
+                              )}
+                            >
+                              {/* Line 1: dot + #row + clean 1-line headline */}
+                              <div className="flex min-w-0 items-center gap-2">
+                                <span
+                                  className={cn(
+                                    "size-2 shrink-0 rounded-full",
+                                    dotClass
                                   )}
-                                </button>
-                                <span className="font-mono text-xs font-semibold text-neutral-700">
+                                />
+                                <span className="shrink-0 font-mono text-xs font-medium text-[#5C6475]">
+                                  #{t.rowNumber}
+                                </span>
+                                <span className="min-w-0 truncate text-sm font-medium text-[#141821]">
+                                  {t.headline}
+                                </span>
+                              </div>
+
+                              {/* Line 2: subtle module, market, date, optional Feature / Remark / Drive count */}
+                              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 pl-4 text-xs text-[#5C6475]">
+                                <span className="truncate">{t.module}</span>
+                                <span className="font-medium text-[#475063]">
+                                  {t.marketCode}
+                                </span>
+                                <span className="font-mono">
                                   {t.dateIso || "No date"}
                                 </span>
-                                <Badge variant="neutral" className="font-mono font-bold">
-                                  {t.marketCode}
-                                </Badge>
-                                <Badge className={cn("font-bold", statusTone(t.status))}>
-                                  {t.status}
-                                </Badge>
                                 {t.requestType === "Feature" && (
-                                  <Badge className="bg-amber-200 font-bold">
+                                  <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0 text-[11px] font-medium text-amber-800">
                                     Feature
-                                  </Badge>
-                                )}
-                              </div>
-                              <span className="text-xs font-bold text-neutral-700">
-                                {t.module}
-                              </span>
-                            </div>
-
-                            {/* Ticket Body */}
-                            <p className="mt-2.5 whitespace-pre-line text-sm leading-relaxed text-neutral-900">
-                              {shownText}
-                            </p>
-
-                            {isLong && (
-                              <button
-                                type="button"
-                                onClick={() => toggleExpand(t.rowNumber)}
-                                className="mt-1 inline-flex cursor-pointer items-center gap-1 text-xs font-bold underline decoration-2 underline-offset-2"
-                              >
-                                {expanded ? (
-                                  <>
-                                    Show less <ChevronUp className="size-3.5" />
-                                  </>
-                                ) : (
-                                  <>
-                                    Show full description{" "}
-                                    <ChevronDown className="size-3.5" />
-                                  </>
-                                )}
-                              </button>
-                            )}
-
-                            {/* Vendor Remarks */}
-                            {t.remarks && (
-                              <div className="mt-3 rounded-base border-2 border-border bg-amber-50 px-3 py-2 text-xs leading-relaxed">
-                                <span className="font-bold uppercase tracking-wide">
-                                  Vendor remark:{" "}
-                                </span>
-                                <span className="whitespace-pre-line">
-                                  {t.remarks}
-                                </span>
-                              </div>
-                            )}
-
-                            {/* Ticket Footer */}
-                            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-neutral-300 pt-2 text-xs text-neutral-700">
-                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                                <span className="font-mono">{t.reporter || "-"}</span>
-                                {t.rawCategory && !t.descriptionSwapped && (
-                                  <span className="text-neutral-500">
-                                    Sheet cat: {t.rawCategory.slice(0, 60)}
                                   </span>
                                 )}
-                                {t.descriptionSwapped && (
-                                  <span className="font-semibold text-amber-800">
-                                    Description read from Category column
+                                {t.remarks && (
+                                  <span
+                                    className="inline-flex items-center gap-1 text-amber-800"
+                                    title="Has vendor remark"
+                                  >
+                                    <MessageSquare className="size-3" />
+                                    <span>Remark</span>
+                                  </span>
+                                )}
+                                {t.mediaLinks.length > 0 && (
+                                  <span
+                                    className="inline-flex items-center gap-1"
+                                    title={`${t.mediaLinks.length} attachment(s)`}
+                                  >
+                                    <Paperclip className="size-3" />
+                                    <span className="tabular-nums">
+                                      {t.mediaLinks.length}
+                                    </span>
                                   </span>
                                 )}
                               </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  ))}
 
-                              {t.mediaLinks.length > 0 && (
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  {t.mediaLinks.map((url, idx) => (
-                                    <a
-                                      key={url}
-                                      href={url}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="inline-flex items-center gap-1 rounded border-2 border-border bg-background px-2 py-0.5 font-bold text-foreground hover:bg-main"
-                                    >
-                                      <Paperclip className="size-3" />
-                                      Drive {idx + 1}
-                                    </a>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          </article>
-                        );
-                      })}
+                  {filteredTickets.length > renderLimit && (
+                    <div className="flex justify-center border-t border-[#ECEFF4] bg-[#F8F9FB] p-3">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setRenderLimitState({
+                            key: filterKey,
+                            limit: renderLimit + 150,
+                          })
+                        }
+                        className="inline-flex h-8 cursor-pointer items-center rounded-lg border border-[#E2E6EE] bg-white px-4 text-xs font-medium text-[#141821] hover:bg-[#F6F7F9]"
+                      >
+                        Load more ({filteredTickets.length - renderLimit}{" "}
+                        remaining)
+                      </button>
                     </div>
-                  </section>
-                ))}
+                  )}
+                </div>
+              )}
+            </main>
 
-                {filteredTickets.length > renderLimit && (
-                  <div className="flex justify-center pt-2">
-                    <Button
-                      variant="default"
-                      onClick={() =>
-                        setRenderLimitState({
-                          key: filterKey,
-                          limit: renderLimit + 150,
-                        })
-                      }
-                    >
-                      Load more ({filteredTickets.length - renderLimit} remaining)
-                    </Button>
-                  </div>
-                )}
+            {/* Zone 3: Right Reading Pane (Desktop xl+) */}
+            <aside className="sticky top-[72px] hidden max-h-[calc(100vh-88px)] w-[440px] shrink-0 overflow-y-auto rounded-xl border border-[#E2E6EE] bg-white p-5 xl:block">
+              {effectiveSelectedTicket ? (
+                renderDetailPane(effectiveSelectedTicket, false)
+              ) : (
+                <div className="py-12 text-center text-sm text-[#5C6475]">
+                  Select a ticket from the list to read full details.
+                </div>
+              )}
+            </aside>
+          </div>
+
+          {/* Mobile / Tablet Left Filter Drawer (<lg) */}
+          {mobileFiltersOpen && (
+            <div className="fixed inset-0 z-50 flex lg:hidden">
+              <div
+                className="fixed inset-0 bg-slate-900/30"
+                onClick={() => setMobileFiltersOpen(false)}
+              />
+              <div className="relative z-10 flex h-full w-72 max-w-[85vw] flex-col border-r border-[#E2E6EE] bg-[#F6F7F9] p-4 shadow-xl">
+                <div className="mb-4 flex items-center justify-between border-b border-[#E2E6EE] pb-3">
+                  <span className="text-sm font-semibold text-[#141821]">
+                    Filters
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setMobileFiltersOpen(false)}
+                    aria-label="Close filters"
+                    className="flex size-8 cursor-pointer items-center justify-center rounded-lg border border-[#E2E6EE] bg-white text-[#475063]"
+                  >
+                    <X className="size-4" />
+                  </button>
+                </div>
+                <div className="flex-1 overflow-y-auto pr-1">
+                  {renderFilterRail(() => setMobileFiltersOpen(false))}
+                </div>
               </div>
-            )}
-          </>
-        )}
-      </div>
+            </div>
+          )}
+
+          {/* Mobile / Tablet Reading Pane Slide-over Drawer (<xl) */}
+          {mobileDetailOpen && effectiveSelectedTicket && (
+            <div className="fixed inset-0 z-50 flex justify-end xl:hidden">
+              <div
+                className="fixed inset-0 bg-slate-900/30"
+                onClick={() => setMobileDetailOpen(false)}
+              />
+              <div className="relative z-10 h-full w-full max-w-lg overflow-y-auto border-l border-[#E2E6EE] bg-white p-5 shadow-xl">
+                <div className="mb-2 xl:hidden">
+                  <button
+                    type="button"
+                    onClick={() => setMobileDetailOpen(false)}
+                    className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-[#5C6475] hover:text-[#141821]"
+                  >
+                    <ChevronLeft className="size-3.5" />
+                    Back to list
+                  </button>
+                </div>
+                {renderDetailPane(effectiveSelectedTicket, true)}
+              </div>
+            </div>
+          )}
+        </>
+      )}
     </div>
   );
 }
