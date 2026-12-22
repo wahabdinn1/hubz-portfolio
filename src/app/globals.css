@@ -21,6 +21,55 @@
 
   --shadow: 5px 5px 0px 0px var(--border);
   --shadow-sm: 3px 3px 0px 0px var(--border);
+
+  /* Bug Sheets triage workbench palette */
+  --bs-canvas: #f5f7fa;
+  --bs-surface: #fcfcfd;
+  --bs-subtle: #f1f4f9;
+  --bs-border: #dde2ec;
+  --bs-divider: #e8ecf3;
+  --bs-overlay: rgb(20 24 33 / 0.32);
+
+  --bs-ink: #141821;
+  --bs-ink-secondary: #434c5e;
+  --bs-ink-muted: #596275;
+  --bs-ink-disabled: #b4bccb;
+
+  --bs-accent: #1d4ed8;
+  --bs-accent-hover: #1e40af;
+  --bs-accent-soft: #edf3ff;
+  --bs-accent-ink: #fcfcfd;
+
+  --bs-danger: #dc2626;
+  --bs-danger-bg: #fef2f2;
+  --bs-danger-border: #fecaca;
+  --bs-danger-ink: #991b1b;
+
+  --bs-warn: #d97706;
+  --bs-warn-bg: #fffbeb;
+  --bs-warn-border: #fde68a;
+  --bs-warn-ink: #92400e;
+  --bs-warn-strong: #78350f;
+
+  --bs-info: #0284c7;
+  --bs-info-bg: #f0f9ff;
+  --bs-info-border: #bae6fd;
+  --bs-info-ink: #075985;
+
+  --bs-clarity: #7c3aed;
+  --bs-clarity-bg: #f5f3ff;
+  --bs-clarity-border: #ddd6fe;
+  --bs-clarity-ink: #5b21b6;
+
+  --bs-success: #059669;
+  --bs-success-bg: #ecfdf5;
+  --bs-success-border: #a7f3d0;
+  --bs-success-ink: #065f46;
+
+  --bs-neutral: #626b7c;
+  --bs-neutral-bg: #f1f5f9;
+  --bs-neutral-border: #cbd5e1;
+  --bs-neutral-ink: #334155;
 }
 
 @theme inline {
@@ -34,6 +83,46 @@
   --color-mint: var(--mint);
   --color-border: var(--border);
   --color-ring: var(--ring);
+
+  --color-bs-canvas: var(--bs-canvas);
+  --color-bs-surface: var(--bs-surface);
+  --color-bs-subtle: var(--bs-subtle);
+  --color-bs-border: var(--bs-border);
+  --color-bs-divider: var(--bs-divider);
+  --color-bs-overlay: var(--bs-overlay);
+  --color-bs-ink: var(--bs-ink);
+  --color-bs-ink-secondary: var(--bs-ink-secondary);
+  --color-bs-ink-muted: var(--bs-ink-muted);
+  --color-bs-ink-disabled: var(--bs-ink-disabled);
+  --color-bs-accent: var(--bs-accent);
+  --color-bs-accent-hover: var(--bs-accent-hover);
+  --color-bs-accent-soft: var(--bs-accent-soft);
+  --color-bs-accent-ink: var(--bs-accent-ink);
+  --color-bs-danger: var(--bs-danger);
+  --color-bs-danger-bg: var(--bs-danger-bg);
+  --color-bs-danger-border: var(--bs-danger-border);
+  --color-bs-danger-ink: var(--bs-danger-ink);
+  --color-bs-warn: var(--bs-warn);
+  --color-bs-warn-bg: var(--bs-warn-bg);
+  --color-bs-warn-border: var(--bs-warn-border);
+  --color-bs-warn-ink: var(--bs-warn-ink);
+  --color-bs-warn-strong: var(--bs-warn-strong);
+  --color-bs-info: var(--bs-info);
+  --color-bs-info-bg: var(--bs-info-bg);
+  --color-bs-info-border: var(--bs-info-border);
+  --color-bs-info-ink: var(--bs-info-ink);
+  --color-bs-clarity: var(--bs-clarity);
+  --color-bs-clarity-bg: var(--bs-clarity-bg);
+  --color-bs-clarity-border: var(--bs-clarity-border);
+  --color-bs-clarity-ink: var(--bs-clarity-ink);
+  --color-bs-success: var(--bs-success);
+  --color-bs-success-bg: var(--bs-success-bg);
+  --color-bs-success-border: var(--bs-success-border);
+  --color-bs-success-ink: var(--bs-success-ink);
+  --color-bs-neutral: var(--bs-neutral);
+  --color-bs-neutral-bg: var(--bs-neutral-bg);
+  --color-bs-neutral-border: var(--bs-neutral-border);
+  --color-bs-neutral-ink: var(--bs-neutral-ink);
 
   --spacing-boxShadowX: 5px;
   --spacing-boxShadowY: 5px;

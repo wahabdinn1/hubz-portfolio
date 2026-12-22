@@ -10,6 +10,8 @@ export type BugStatus =
   | "Not Live"
   | "Other";
 
+export type StatusFilter = "open" | "not_done" | "all" | BugStatus;
+
 export type BugModule =
   | "KOL Pool Identity & Missing Profiles"
   | "BAI to IAI Sync"
@@ -55,7 +57,7 @@ export interface BugTicket {
   monthKey: string; // YYYY-MM or ""
   dateMs: number;
   reporter: string;
-  requestType: "Bug" | "Feature" | string;
+  requestType: "Bug" | "Feature";
   rawCategory: string;
   description: string;
   displayText: string;
@@ -117,14 +119,21 @@ export function parseSheetDate(raw: string): {
     const day = second > 12 ? second : first;
     const month = second > 12 ? first : second;
     if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
-      const mm = String(month).padStart(2, "0");
-      const dd = String(day).padStart(2, "0");
       const ms = Date.UTC(year, month - 1, day, hour, min, sec);
-      return {
-        dateIso: `${year}-${mm}-${dd}`,
-        monthKey: `${year}-${mm}`,
-        dateMs: ms,
-      };
+      const check = new Date(ms);
+      if (
+        check.getUTCFullYear() === year &&
+        check.getUTCMonth() === month - 1 &&
+        check.getUTCDate() === day
+      ) {
+        const mm = String(month).padStart(2, "0");
+        const dd = String(day).padStart(2, "0");
+        return {
+          dateIso: `${year}-${mm}-${dd}`,
+          monthKey: `${year}-${mm}`,
+          dateMs: ms,
+        };
+      }
     }
   }
 
@@ -166,6 +175,21 @@ export function normalizeStatus(raw: string): BugStatus {
   if (lower === "deprecated") return "Deprecated";
   if (lower === "not live") return "Not Live";
   return "Other";
+}
+
+export function normalizeRequestType(raw: string): "Bug" | "Feature" {
+  return raw.trim().toLowerCase().includes("feature") ? "Feature" : "Bug";
+}
+
+export function isOpenStatus(status: BugStatus): boolean {
+  return status !== "Done" && status !== "Not A Bug";
+}
+
+export function statusMatches(status: BugStatus, filter: StatusFilter): boolean {
+  if (filter === "open") return isOpenStatus(status);
+  if (filter === "not_done") return status !== "Done";
+  if (filter === "all") return true;
+  return status === filter;
 }
 
 export function normalizeMarket(raw: string): { name: string; code: string } {
@@ -234,7 +258,7 @@ export function classifyModule(rawCategory: string, description: string): BugMod
 
   // 6. KOL Pool Identity, Mix-ups & Missing Profiles
   if (
-    /kol\s*pool|mix\s*up|mixed up|mixmatch|disappear|missing.*pool|erased|wiped|hbrc|kol's type|type.*company.*individual|individual.*company|bank account name|bank name.*error|bank details.*not sync|two creator.*same email|same email.*2 times|same talent|reset.*kol data|displays?.*instead|wrong kol|different kol/.test(
+    /kol\s*pool|mix\s*up|mixed up|mixmatch|disappear|missing.*pool|erased|wiped|kol's type|type.*company.*individual|individual.*company|bank account name|bank name.*error|bank details.*not sync|two creator.*same email|same email.*2 times|same talent|reset.*kol data|displays?.*instead|wrong kol|different kol/.test(
       text
     )
   ) {
@@ -252,7 +276,7 @@ export function classifyModule(rawCategory: string, description: string): BugMod
 
   // 8. Add Creator to Campaign
   if (
-    /add.*creator|add.*kol|host.*kol|host.*koc|host iai|kol.*hosting|raline shah|0 creator|no creator|not displaying any creators|remove handle|live date.*payment mode/.test(
+    /add.*creator|add.*kol|host.*kol|host.*koc|host iai|kol.*hosting|0 creator|no creator|not displaying any creators|remove handle|live date.*payment mode/.test(
       text
     )
   ) {
@@ -279,7 +303,7 @@ export function extractTicketHeadline(text: string, rawCategory: string): string
     .filter(Boolean)
     .map((line) =>
       line.replace(
-        /^(?:hi|hello|halo|dear|good\s+(?:morning|afternoon|evening))(?:\s+(?:iai|chirag|vp|support|all))?\s*(?:team|all|guys)?\s*[,!:.-]*\s*/i,
+        /^(?:hi|hello|halo|dear|good\s+(?:morning|afternoon|evening))(?:\s+(?:iai|vp|support|all))?\s*(?:team|all|guys)?\s*[,!:.-]*\s*/i,
         ""
       )
     )
@@ -324,7 +348,7 @@ export function parseSheetValues(values: string[][]): BugTicket[] {
     const { name: market, code: marketCode } = normalizeMarket(cell(8));
     const rawStatus = cell(9);
     const status = normalizeStatus(rawStatus);
-    const requestType = cell(2) || "Bug";
+    const requestType = normalizeRequestType(cell(2));
 
     const descIsBlankOrEmail = !description || EMAIL_ONLY_RE.test(description);
     const descriptionSwapped = descIsBlankOrEmail && rawCategory.length > 20;
@@ -333,7 +357,7 @@ export function parseSheetValues(values: string[][]): BugTicket[] {
       : description;
 
     const bugModule = classifyModule(rawCategory, description);
-    const isOpen = status !== "Done" && status !== "Not A Bug";
+    const isOpen = isOpenStatus(status);
     const headline = extractTicketHeadline(displayText, rawCategory);
 
     tickets.push({

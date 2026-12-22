@@ -5,26 +5,31 @@ import {
   extractSpreadsheetId,
   extractTicketHeadline,
   formatForWhatsApp,
+  isOpenStatus,
   normalizeMarket,
+  normalizeRequestType,
   normalizeStatus,
   parseSheetDate,
   parseSheetValues,
+  statusMatches,
 } from "./bug-sheets";
+
+const FAKE_SHEET_ID = "FAKE_SHEET_ID_1234567890_TEST";
 
 test("extractSpreadsheetId handles full Google Sheets URL and raw ID", () => {
   assert.equal(
     extractSpreadsheetId(
-      "https://docs.google.com/spreadsheets/d/1_Cx0SeeVp6uUp3xLpC8loLFRqG2t_4THtZ3C3rOMcqs/edit?gid=0#gid=0"
+      `https://docs.google.com/spreadsheets/d/${FAKE_SHEET_ID}/edit?gid=0#gid=0`
     ),
-    "1_Cx0SeeVp6uUp3xLpC8loLFRqG2t_4THtZ3C3rOMcqs"
+    FAKE_SHEET_ID
   );
   assert.equal(
-    extractSpreadsheetId("  1_Cx0SeeVp6uUp3xLpC8loLFRqG2t_4THtZ3C3rOMcqs  "),
-    "1_Cx0SeeVp6uUp3xLpC8loLFRqG2t_4THtZ3C3rOMcqs"
+    extractSpreadsheetId(`  ${FAKE_SHEET_ID}  `),
+    FAKE_SHEET_ID
   );
 });
 
-test("parseSheetDate parses DD/MM/YYYY HH:MM:SS timestamps accurately", () => {
+test("parseSheetDate parses DD/MM/YYYY, MM/DD/YYYY fallback, and rejects invalid calendar dates", () => {
   const parsed = parseSheetDate("21/12/2026 08:56:00");
   assert.equal(parsed.dateIso, "2026-12-21");
   assert.equal(parsed.monthKey, "2026-12");
@@ -33,6 +38,13 @@ test("parseSheetDate parses DD/MM/YYYY HH:MM:SS timestamps accurately", () => {
   const octFirst = parseSheetDate("01/10/2026 10:19:24");
   assert.equal(octFirst.dateIso, "2026-10-01");
   assert.equal(octFirst.monthKey, "2026-10");
+
+  const mdyFallback = parseSheetDate("12/25/2026 09:00:00");
+  assert.equal(mdyFallback.dateIso, "2026-12-25");
+  assert.equal(mdyFallback.monthKey, "2026-12");
+
+  const invalidFeb = parseSheetDate("31/02/2026 09:00:00");
+  assert.deepEqual(invalidFeb, { dateIso: "", monthKey: "", dateMs: 0 });
 });
 
 test("normalizeMarket fixes Phillipines typo and maps codes", () => {
@@ -41,13 +53,31 @@ test("normalizeMarket fixes Phillipines typo and maps codes", () => {
   assert.deepEqual(normalizeMarket("Vietnam"), { name: "Vietnam", code: "VN" });
 });
 
-test("normalizeStatus maps empty and known Task Progress values", () => {
+test("normalizeStatus, isOpenStatus, and statusMatches share consistent open rules", () => {
   assert.equal(normalizeStatus(""), "Empty");
   assert.equal(normalizeStatus("To-Do"), "To-Do");
   assert.equal(normalizeStatus("In - Progress"), "In - Progress");
   assert.equal(normalizeStatus("Need Clarity"), "Need Clarity");
   assert.equal(normalizeStatus("Not A Bug"), "Not A Bug");
   assert.equal(normalizeStatus("Done"), "Done");
+
+  assert.equal(isOpenStatus("Empty"), true);
+  assert.equal(isOpenStatus("To-Do"), true);
+  assert.equal(isOpenStatus("Not A Bug"), false);
+  assert.equal(isOpenStatus("Done"), false);
+
+  assert.equal(statusMatches("Empty", "open"), true);
+  assert.equal(statusMatches("Not A Bug", "open"), false);
+  assert.equal(statusMatches("Not A Bug", "not_done"), true);
+  assert.equal(statusMatches("Done", "not_done"), false);
+  assert.equal(statusMatches("Done", "all"), true);
+});
+
+test("normalizeRequestType maps casing and variants to Bug or Feature", () => {
+  assert.equal(normalizeRequestType(""), "Bug");
+  assert.equal(normalizeRequestType("bug"), "Bug");
+  assert.equal(normalizeRequestType("Feature Request"), "Feature");
+  assert.equal(normalizeRequestType(" feature "), "Feature");
 });
 
 test("parseSheetValues locks GSheet row numbers and handles swapped descriptions", () => {
@@ -71,12 +101,12 @@ test("parseSheetValues locks GSheet row numbers and handles swapped descriptions
     ],
     [
       "18/12/2026 11:16:22",
-      "dilla@wppmedia.com",
-      "Bug",
+      "reporter1@example.com",
+      "Feature Request",
       "Moderate",
       "kol from B.AI not reflect",
-      "Campaign LLD_YSL not reflected from B.AI",
-      "https://drive.google.com/open?id=abc123, https://drive.google.com/open?id=def456",
+      "Campaign Demo_Brand not reflected from B.AI",
+      "https://example.com/file?id=abc123, https://example.com/file?id=def456",
       "",
       "Indonesia",
       "",
@@ -88,12 +118,12 @@ test("parseSheetValues locks GSheet row numbers and handles swapped descriptions
     ],
     [
       "09/11/2026 11:43:55",
-      "fadel@gmail.com",
-      "Bug",
+      "reporter2@example.com",
+      "bug",
       "High",
       "Names already inputted in BAI not reflected in IAI, only 4 KOLs shown",
-      "fadel@gmail.com",
-      "https://drive.google.com/open?id=xyz789",
+      "reporter2@example.com",
+      "https://example.com/file?id=xyz789",
       "",
       "Indonesia",
       "To-Do",
@@ -108,31 +138,41 @@ test("parseSheetValues locks GSheet row numbers and handles swapped descriptions
   const tickets = parseSheetValues(rows);
   assert.equal(tickets.length, 2);
   assert.equal(tickets[0].rowNumber, 2);
+  assert.equal(tickets[0].requestType, "Feature");
   assert.equal(tickets[0].status, "Empty");
   assert.equal(tickets[0].module, "BAI to IAI Sync");
-  assert.equal(tickets[0].headline, "Campaign LLD_YSL not reflected from B.AI");
+  assert.equal(tickets[0].headline, "Campaign Demo_Brand not reflected from B.AI");
   assert.equal(tickets[0].mediaLinks.length, 2);
 
   assert.equal(tickets[1].rowNumber, 3);
+  assert.equal(tickets[1].requestType, "Bug");
   assert.equal(tickets[1].status, "To-Do");
   assert.equal(tickets[1].descriptionSwapped, true);
   assert.ok(tickets[1].displayText.includes("Names already inputted in BAI"));
   assert.ok(tickets[1].headline.includes("Names already inputted in BAI"));
 
-  const wa = formatForWhatsApp(tickets, "Indonesia Open", "status");
-  assert.ok(wa.includes("- #2 [ID]"));
-  assert.ok(wa.includes("Vendor: Will check"));
-  assert.ok(!wa.includes("`"), "WhatsApp export should not contain raw backticks");
+  const waStatus = formatForWhatsApp(tickets, "Indonesia Open", "status");
+  assert.ok(waStatus.includes("- #2 [ID] [Feature]"));
+  assert.ok(waStatus.includes("Vendor: Will check"));
+  assert.ok(!waStatus.includes("`"), "WhatsApp export should not contain raw backticks");
+
+  const waModule = formatForWhatsApp(tickets, "By Category", "module");
+  assert.ok(waModule.includes("*BAI to IAI Sync (2)*"));
+  assert.ok(waModule.includes("(Empty)"));
+
+  const waFlat = formatForWhatsApp(tickets, "Flat List", "flat");
+  assert.ok(waFlat.includes("- #2 [ID] (Empty) [Feature]"));
+  assert.ok(waFlat.includes("- #3 [ID] (To-Do)"));
 });
 
 test("extractTicketHeadline strips greetings and falls back to rawCategory", () => {
   const multiline = extractTicketHeadline(
-    "Hi Team,\n\nCampaign LLD_YSL_MUP_11-12_26_YSL Holiday Podium missed autobatch for 3 weeks.\n\nThank you!",
+    "Hi Team,\n\nCampaign Demo_Autumn_2026 missed autobatch for 3 weeks.\n\nThank you!",
     "Payment Panel"
   );
   assert.equal(
     multiline,
-    "Campaign LLD_YSL_MUP_11-12_26_YSL Holiday Podium missed autobatch for 3 weeks."
+    "Campaign Demo_Autumn_2026 missed autobatch for 3 weeks."
   );
 
   const inline = extractTicketHeadline(

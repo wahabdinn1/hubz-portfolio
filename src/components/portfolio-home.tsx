@@ -100,8 +100,8 @@ export function PortfolioHome() {
         </div>
       </section>
 
-      {/* Full-bleed marquee */}
-      <div className="relative left-1/2 w-screen -translate-x-1/2">
+      {/* Full-width marquee */}
+      <div className="overflow-hidden rounded-base border-x-3 border-border shadow-shadow">
         <Marquee items={marqueeItems} label={copy.nav.marqueeLabel} />
       </div>
 

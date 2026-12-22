@@ -10,13 +10,14 @@ import {
 } from "../worker";
 
 const TEST_SECRET = "0123456789abcdef0123456789abcdef";
+const FAKE_SHEET_ID = "FAKE_SHEET_ID_1234567890_TEST";
 
 function makeEnv(overrides?: Partial<WorkerEnv>): WorkerEnv {
   return {
     ASSETS: {
       fetch: async () => new Response("asset"),
     },
-    BUG_SHEET_ID: "1_Cx0SeeVp6uUp3xLpC8loLFRqG2t_4THtZ3C3rOMcqs",
+    BUG_SHEET_ID: FAKE_SHEET_ID,
     BUG_SHEET_TAB: "Bugs Management",
     ALLOWED_EMAILS: "owner@example.com, team@example.com",
     GOOGLE_CLIENT_ID: "test-client-id.apps.googleusercontent.com",
@@ -360,8 +361,92 @@ test("POST /api/bug-sheets returns sheet rows using server secrets for valid enc
   assert.ok(data.sessionExpiresAt > Date.now());
   assert.equal(
     data.sheetUrl,
-    "https://docs.google.com/spreadsheets/d/1_Cx0SeeVp6uUp3xLpC8loLFRqG2t_4THtZ3C3rOMcqs/edit"
+    `https://docs.google.com/spreadsheets/d/${FAKE_SHEET_ID}/edit`
   );
+});
+
+test("POST /api/bug-sheets retries once on Google Sheets 401 and succeeds with rotated cookie", async () => {
+  const cookie = await makeSessionCookieHeader({
+    accessToken: "revoked-access-token",
+    accessExpiresAt: Date.now() + 20 * 60 * 1000,
+    refreshToken: "refresh-tok",
+  });
+
+  let sheetsAttempts = 0;
+  const mockFetch: typeof fetch = async (input, init) => {
+    const url =
+      typeof input === "string"
+        ? input
+        : input instanceof Request
+          ? input.url
+          : input.toString();
+    if (url.includes("oauth2.googleapis.com/token")) {
+      return new Response(
+        JSON.stringify({ access_token: "retried-access-token", expires_in: 3600 }),
+        { status: 200 }
+      );
+    }
+    sheetsAttempts += 1;
+    const auth = new Headers(init?.headers).get("Authorization");
+    if (sheetsAttempts === 1) {
+      assert.equal(auth, "Bearer revoked-access-token");
+      return new Response(JSON.stringify({ error: { message: "Unauthorized" } }), {
+        status: 401,
+      });
+    }
+    assert.equal(auth, "Bearer retried-access-token");
+    return new Response(JSON.stringify({ values: [["Header"]] }), { status: 200 });
+  };
+
+  const res = await handleWorkerRequest(
+    makeApiRequest("POST", { cookie, body: "{}" }),
+    makeEnv(),
+    mockFetch
+  );
+  assert.equal(res.status, 200);
+  assert.equal(sheetsAttempts, 2);
+  const rotated = getSetCookies(res).find((c) => c.startsWith(`${SESSION_COOKIE}=`));
+  assert.ok(rotated);
+});
+
+test("POST /api/bug-sheets rejects expired 24h session cookie, invalid tab names, and missing BUG_SHEET_ID", async () => {
+  const expiredCookie = await makeSessionCookieHeader({
+    sessionExpiresAt: Date.now() - 1000,
+  });
+  const expiredRes = await handleWorkerRequest(
+    makeApiRequest("POST", { cookie: expiredCookie, body: "{}" }),
+    makeEnv()
+  );
+  assert.equal(expiredRes.status, 401);
+  const clearedExpired = getSetCookies(expiredRes).find((c) =>
+    c.startsWith(`${SESSION_COOKIE}=`)
+  );
+  assert.ok(clearedExpired?.includes("Max-Age=0"));
+
+  const validCookie = await makeSessionCookieHeader();
+  const badTabRes = await handleWorkerRequest(
+    makeApiRequest("POST", {
+      cookie: validCookie,
+      body: JSON.stringify({ sheetTab: "Bad!Tab" }),
+    }),
+    makeEnv()
+  );
+  assert.equal(badTabRes.status, 400);
+
+  const multilineTabRes = await handleWorkerRequest(
+    makeApiRequest("POST", {
+      cookie: validCookie,
+      body: JSON.stringify({ sheetTab: "Line1\nLine2" }),
+    }),
+    makeEnv()
+  );
+  assert.equal(multilineTabRes.status, 400);
+
+  const missingSheetRes = await handleWorkerRequest(
+    makeApiRequest("POST", { cookie: validCookie, body: "{}" }),
+    makeEnv({ BUG_SHEET_ID: "" })
+  );
+  assert.equal(missingSheetRes.status, 400);
 });
 
 test("POST /api/bug-sheets refreshes expired 1h accessToken via refresh_token and updates session cookie", async () => {

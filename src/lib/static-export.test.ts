@@ -107,15 +107,18 @@ test("static export generates unified routes, /works, OAuth relay, public files,
     "bug-sheets.html must not expose Settings panel or internal tab names before login"
   );
 
-  const bugSheetsSource = fs.readFileSync(
-    path.resolve(process.cwd(), "src/components/bug-sheets-dashboard.tsx"),
-    "utf8"
-  );
-  assert.ok(
-    !bugSheetsSource.includes("NEXT_PUBLIC_") &&
-      !bugSheetsSource.includes("accounts.google.com/gsi/client"),
-    "bug-sheets-dashboard.tsx must not read NEXT_PUBLIC_* client env or load browser GSI client"
-  );
+  for (const rel of [
+    "src/components/bug-sheets-dashboard.tsx",
+    "src/components/bug-sheets-filters.tsx",
+    "src/components/bug-sheets-detail.tsx",
+  ]) {
+    const src = fs.readFileSync(path.resolve(process.cwd(), rel), "utf8");
+    assert.ok(
+      !src.includes("NEXT_PUBLIC_") &&
+        !src.includes("accounts.google.com/gsi/client"),
+      `${rel} must not read NEXT_PUBLIC_* client env or load browser GSI client`
+    );
+  }
 
   const headerSource = fs.readFileSync(
     path.resolve(process.cwd(), "src/components/site-header.tsx"),
