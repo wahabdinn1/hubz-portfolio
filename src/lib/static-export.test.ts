@@ -101,6 +101,21 @@ test("static export generates unified routes, /works, OAuth relay, public files,
     /<meta[^>]*name="robots"[^>]*content="noindex, nofollow"/,
     "bug-sheets.html must keep noindex, nofollow"
   );
+  assert.ok(
+    !bugSheetsHtml.includes("Sheet settings") &&
+      !bugSheetsHtml.includes("Bugs Management"),
+    "bug-sheets.html must not expose Settings panel or internal tab names before login"
+  );
+
+  const bugSheetsSource = fs.readFileSync(
+    path.resolve(process.cwd(), "src/components/bug-sheets-dashboard.tsx"),
+    "utf8"
+  );
+  assert.ok(
+    !bugSheetsSource.includes("NEXT_PUBLIC_BUG_SHEET_ID") &&
+      !bugSheetsSource.includes("NEXT_PUBLIC_BUG_SHEET_TAB"),
+    "bug-sheets-dashboard.tsx must not read sheet ID or tab from NEXT_PUBLIC_* client env"
+  );
 
   const headerSource = fs.readFileSync(
     path.resolve(process.cwd(), "src/components/site-header.tsx"),

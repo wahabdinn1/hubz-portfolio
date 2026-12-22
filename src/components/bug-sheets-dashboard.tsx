@@ -6,6 +6,7 @@ import {
   Check,
   ChevronDown,
   ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Copy,
   ExternalLink,
@@ -58,10 +59,8 @@ declare global {
 }
 
 const DEFAULT_CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ?? "";
-const DEFAULT_SHEET_ID = process.env.NEXT_PUBLIC_BUG_SHEET_ID ?? "";
-const DEFAULT_SHEET_TAB =
-  process.env.NEXT_PUBLIC_BUG_SHEET_TAB ?? "Bugs Management";
-const SHEETS_SCOPE = "https://www.googleapis.com/auth/spreadsheets.readonly";
+const SHEETS_SCOPE =
+  "https://www.googleapis.com/auth/spreadsheets.readonly https://www.googleapis.com/auth/userinfo.email";
 
 const LS_KEYS = {
   sheetId: "hubz_bug_sheets_id",
@@ -227,25 +226,20 @@ function getLatestThreeMonths(tickets: BugTicket[]): Set<string> {
   return new Set(months.slice(0, 3));
 }
 
-function formatMonthLabel(ym: string): string {
-  const [y, m] = ym.split("-");
-  const names = [
-    "Jan",
-    "Feb",
-    "Mar",
-    "Apr",
-    "May",
-    "Jun",
-    "Jul",
-    "Aug",
-    "Sep",
-    "Oct",
-    "Nov",
-    "Dec",
-  ];
-  const idx = Number(m) - 1;
-  return idx >= 0 && idx < 12 ? `${names[idx]} ${y}` : ym;
-}
+const MONTH_SHORT = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
 
 function statusMatches(status: BugStatus, filter: StatusFilter): boolean {
   if (filter === "open") return status !== "Done" && status !== "Not A Bug";
@@ -282,8 +276,8 @@ export function BugSheetsDashboard() {
     [rawTokenJson]
   );
   const accessToken = session?.token ?? null;
-  const activeSheetIdInput = storedSheetId || DEFAULT_SHEET_ID;
-  const activeSheetTab = storedSheetTab || DEFAULT_SHEET_TAB;
+  const activeSheetIdInput = storedSheetId ?? "";
+  const activeSheetTab = storedSheetTab ?? "";
   const activeClientId = storedClientId || DEFAULT_CLIENT_ID;
   const resolvedSheetId = React.useMemo(
     () => extractSpreadsheetId(activeSheetIdInput),
@@ -292,19 +286,31 @@ export function BugSheetsDashboard() {
 
   // Settings drawer drafts
   const [showSettings, setShowSettings] = React.useState(false);
-  const [draftSheetId, setDraftSheetId] = React.useState(DEFAULT_SHEET_ID);
-  const [draftSheetTab, setDraftSheetTab] = React.useState(DEFAULT_SHEET_TAB);
+  const [draftSheetId, setDraftSheetId] = React.useState("");
+  const [draftSheetTab, setDraftSheetTab] = React.useState("");
   const [draftClientId, setDraftClientId] = React.useState(DEFAULT_CLIENT_ID);
 
   // Data & OAuth state
   const [gisReady, setGisReady] = React.useState(false);
   const [tickets, setTickets] = React.useState<BugTicket[]>([]);
+  const [serverSheetUrl, setServerSheetUrl] = React.useState<string | null>(
+    null
+  );
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [lastSynced, setLastSynced] = React.useState<string | null>(null);
 
   // Filters
   const [period, setPeriod] = React.useState<string>("last3");
+  const [expandedYear, setExpandedYear] = React.useState<string | null>(null);
+  const [openSections, setOpenSections] = React.useState({
+    status: true,
+    market: true,
+    category: true,
+  });
+  const toggleSection = (key: "status" | "market" | "category") => {
+    setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
   const [market, setMarket] = React.useState<string>("Indonesia");
   const [statusFilter, setStatusFilter] = React.useState<StatusFilter>("open");
   const [moduleFilter, setModuleFilter] = React.useState<string>("all");
@@ -337,49 +343,53 @@ export function BugSheetsDashboard() {
 
   const fetchSheetData = React.useCallback(
     async (token: string, sid: string, tab: string): Promise<boolean> => {
-      if (!sid) {
-        setError("Spreadsheet ID is empty. Open Sheet settings to set it.");
-        return false;
-      }
       setLoading(true);
       setError(null);
       try {
-        const range = encodeURIComponent(`${tab}!A:O`);
-        const url = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(sid)}/values/${range}?majorDimension=ROWS`;
-        const res = await fetch(url, {
-          headers: { Authorization: `Bearer ${token}` },
+        const res = await fetch("/api/bug-sheets", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            sheetId: sid.trim() || undefined,
+            sheetTab: tab.trim() || undefined,
+          }),
         });
 
         if (!res.ok) {
-          let detail = "";
+          let apiErr = "";
           try {
-            const j = await res.json();
-            detail = j?.error?.message ? ` (${j.error.message})` : "";
+            const j = (await res.json()) as { error?: string };
+            apiErr = typeof j?.error === "string" ? j.error : "";
           } catch {
             // ignore json parse error
           }
           if (res.status === 401) {
             clearStoredToken();
             throw new Error(
-              `Google session expired. Click Sign in with Google again.${detail}`
+              apiErr ||
+                "Google session expired or requires email permission. Click Sign in with Google again."
             );
           }
-          if (res.status === 403) {
+          if (res.status === 404 && !apiErr) {
             throw new Error(
-              `Access denied (403). Confirm your Google account has view access to this sheet and Google Sheets API is enabled in GCP.${detail}`
+              "API /api/bug-sheets is unavailable on this server. Run with wrangler dev locally or deploy to Cloudflare."
             );
           }
-          if (res.status === 404) {
-            throw new Error(
-              `Spreadsheet or tab "${tab}" not found (404). Check Spreadsheet ID and tab name in Settings.${detail}`
-            );
-          }
-          throw new Error(`Google Sheets API error ${res.status}${detail}`);
+          throw new Error(
+            apiErr || `Failed to load sheet data (HTTP ${res.status}).`
+          );
         }
 
-        const data = (await res.json()) as { values?: string[][] };
+        const data = (await res.json()) as {
+          values?: string[][];
+          sheetUrl?: string;
+        };
         const parsed = parseSheetValues(data.values ?? []);
         setTickets(parsed);
+        setServerSheetUrl(data.sheetUrl ?? null);
         setLastSynced(
           new Date().toLocaleTimeString([], {
             hour: "2-digit",
@@ -423,13 +433,7 @@ export function BugSheetsDashboard() {
     (promptMode: "" | "consent" | "select_account" = "select_account") => {
       const cid = activeClientId.trim();
       if (!cid) {
-        setDraftSheetId(activeSheetIdInput);
-        setDraftSheetTab(activeSheetTab);
-        setDraftClientId(activeClientId);
-        setShowSettings(true);
-        setError(
-          "Google OAuth Client ID is missing. Paste it in Sheet settings."
-        );
+        setError("Google OAuth Client ID is not configured on this deployment.");
         return;
       }
       const oauth2 = window.google?.accounts?.oauth2;
@@ -461,7 +465,7 @@ export function BugSheetsDashboard() {
       });
       tokenClient.requestAccessToken({ prompt: promptMode });
     },
-    [activeClientId, activeSheetIdInput, activeSheetTab]
+    [activeClientId]
   );
 
   const handleSignOut = () => {
@@ -470,9 +474,11 @@ export function BugSheetsDashboard() {
     }
     clearStoredToken();
     setTickets([]);
+    setServerSheetUrl(null);
     setLastSynced(null);
     setSelectedRowNumber(null);
     setMobileDetailOpen(false);
+    setShowSettings(false);
     setError(null);
   };
 
@@ -489,13 +495,18 @@ export function BugSheetsDashboard() {
 
   const handleSaveSettings = (e: React.FormEvent) => {
     e.preventDefault();
+    const saveOrClear = (key: string, value: string) => {
+      const trimmed = value.trim();
+      if (trimmed) {
+        window.localStorage.setItem(key, trimmed);
+      } else {
+        window.localStorage.removeItem(key);
+      }
+    };
     try {
-      window.localStorage.setItem(LS_KEYS.sheetId, draftSheetId.trim());
-      window.localStorage.setItem(
-        LS_KEYS.sheetTab,
-        draftSheetTab.trim() || DEFAULT_SHEET_TAB
-      );
-      window.localStorage.setItem(LS_KEYS.clientId, draftClientId.trim());
+      saveOrClear(LS_KEYS.sheetId, draftSheetId);
+      saveOrClear(LS_KEYS.sheetTab, draftSheetTab);
+      saveOrClear(LS_KEYS.clientId, draftClientId);
     } catch {
       // ignore storage errors
     }
@@ -510,6 +521,22 @@ export function BugSheetsDashboard() {
     ).sort((a, b) => b.localeCompare(a));
   }, [tickets]);
 
+  const { availableYears, monthsByYear } = React.useMemo(() => {
+    const map = new Map<string, Set<string>>();
+    for (const ym of availableMonths) {
+      const yr = ym.slice(0, 4);
+      if (!yr) continue;
+      let set = map.get(yr);
+      if (!set) {
+        set = new Set<string>();
+        map.set(yr, set);
+      }
+      set.add(ym);
+    }
+    const years = Array.from(map.keys()).sort((a, b) => b.localeCompare(a));
+    return { availableYears: years, monthsByYear: map };
+  }, [availableMonths]);
+
   const latestThreeMonths = React.useMemo(
     () => getLatestThreeMonths(tickets),
     [tickets]
@@ -519,6 +546,10 @@ export function BugSheetsDashboard() {
     if (period === "all") return tickets;
     if (period === "last3") {
       return tickets.filter((t) => latestThreeMonths.has(t.monthKey));
+    }
+    if (period.startsWith("year:")) {
+      const yr = period.slice(5);
+      return tickets.filter((t) => t.monthKey.startsWith(`${yr}-`));
     }
     return tickets.filter((t) => t.monthKey === period);
   }, [tickets, period, latestThreeMonths]);
@@ -801,6 +832,7 @@ export function BugSheetsDashboard() {
 
   const resetAllFilters = () => {
     setPeriod("last3");
+    setExpandedYear(null);
     setMarket("Indonesia");
     setStatusFilter("open");
     setModuleFilter("all");
@@ -812,7 +844,7 @@ export function BugSheetsDashboard() {
 
   const sheetUrl = resolvedSheetId
     ? `https://docs.google.com/spreadsheets/d/${resolvedSheetId}/edit`
-    : null;
+    : serverSheetUrl;
 
   const activeFilterChipsCount =
     (period !== "last3" ? 1 : 0) +
@@ -828,22 +860,22 @@ export function BugSheetsDashboard() {
     >
       <div className="grid gap-3 sm:grid-cols-3">
         <label className="flex flex-col gap-1 text-xs font-medium text-[#475063]">
-          Spreadsheet URL or ID
+          Spreadsheet URL or ID (optional override)
           <input
             type="text"
             value={draftSheetId}
             onChange={(e) => setDraftSheetId(e.target.value)}
-            placeholder="https://docs.google.com/spreadsheets/d/..."
+            placeholder="Leave blank to use server secret"
             className="h-9 rounded-lg border border-[#E2E6EE] bg-[#F6F7F9] px-3 font-mono text-xs text-[#141821] focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
           />
         </label>
         <label className="flex flex-col gap-1 text-xs font-medium text-[#475063]">
-          Sheet tab name
+          Sheet tab name (optional override)
           <input
             type="text"
             value={draftSheetTab}
             onChange={(e) => setDraftSheetTab(e.target.value)}
-            placeholder="Bugs Management"
+            placeholder="Leave blank to use server default"
             className="h-9 rounded-lg border border-[#E2E6EE] bg-[#F6F7F9] px-3 font-mono text-xs text-[#141821] focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
           />
         </label>
@@ -860,7 +892,8 @@ export function BugSheetsDashboard() {
       </div>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs text-[#5C6475]">
-          Saved in your browser storage only.
+          Leave sheet fields blank to use Cloudflare Secrets. Overrides stay in
+          this browser only.
         </span>
         <div className="flex items-center gap-2">
           <button
@@ -913,192 +946,352 @@ export function BugSheetsDashboard() {
       (m) => (moduleCounts.map.get(m) ?? 0) > 0 || moduleFilter === m
     );
 
+    const activeStatusLabel =
+      statusItems.find((item) => item.key === statusFilter)?.label ??
+      statusFilter;
+
+    const renderSectionToggle = (
+      key: "status" | "market" | "category",
+      label: string,
+      activeSummary: string
+    ) => {
+      const isOpen = openSections[key];
+      return (
+        <button
+          type="button"
+          aria-expanded={isOpen}
+          onClick={() => toggleSection(key)}
+          className="flex w-full cursor-pointer items-center justify-between rounded-lg px-2 py-1 text-left text-xs font-semibold text-[#5C6475] transition-colors hover:bg-white hover:text-[#141821]"
+        >
+          <span className="flex items-center gap-1.5">
+            {isOpen ? (
+              <ChevronDown className="size-3.5 shrink-0" />
+            ) : (
+              <ChevronRight className="size-3.5 shrink-0" />
+            )}
+            <span>{label}</span>
+          </span>
+          {!isOpen && (
+            <span className="ml-2 truncate font-medium text-[#1D4ED8]">
+              {activeSummary}
+            </span>
+          )}
+        </button>
+      );
+    };
+
     return (
-      <div className="space-y-5">
+      <div className="space-y-3.5">
         {/* Status list */}
         <div>
-          <div className="mb-1.5 px-2 text-xs font-semibold text-[#5C6475]">
-            Status
-          </div>
-          <nav className="space-y-0.5" aria-label="Filter by status">
-            {statusItems.map((item) => {
-              const active = statusFilter === item.key;
-              return (
-                <button
-                  key={item.key}
-                  type="button"
-                  onClick={() => {
-                    setStatusFilter(item.key);
-                    onSelectMobile?.();
-                  }}
-                  className={cn(
-                    "flex w-full cursor-pointer items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors",
-                    active
-                      ? "bg-[#EFF6FF] font-semibold text-[#1D4ED8]"
-                      : "text-[#141821] hover:bg-white"
-                  )}
-                >
-                  <span className="flex items-center gap-2 truncate">
-                    <span
-                      className={cn("size-2 shrink-0 rounded-full", item.dotClass)}
-                    />
-                    <span className="truncate">{item.label}</span>
-                  </span>
-                  <span
+          {renderSectionToggle("status", "Status", activeStatusLabel)}
+          {openSections.status && (
+            <nav className="mt-1 space-y-0.5" aria-label="Filter by status">
+              {statusItems.map((item) => {
+                const active = statusFilter === item.key;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => {
+                      setStatusFilter(item.key);
+                      onSelectMobile?.();
+                    }}
                     className={cn(
-                      "ml-2 font-mono text-xs tabular-nums",
-                      active ? "text-[#1D4ED8]" : "text-[#5C6475]"
+                      "flex w-full cursor-pointer items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors",
+                      active
+                        ? "bg-[#EFF6FF] font-semibold text-[#1D4ED8]"
+                        : "text-[#141821] hover:bg-white"
                     )}
                   >
-                    {statusCounts[item.key] ?? 0}
-                  </span>
-                </button>
-              );
-            })}
-          </nav>
+                    <span className="flex items-center gap-2 truncate">
+                      <span
+                        className={cn("size-2 shrink-0 rounded-full", item.dotClass)}
+                      />
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    <span
+                      className={cn(
+                        "ml-2 font-mono text-xs tabular-nums",
+                        active ? "text-[#1D4ED8]" : "text-[#5C6475]"
+                      )}
+                    >
+                      {statusCounts[item.key] ?? 0}
+                    </span>
+                  </button>
+                );
+              })}
+            </nav>
+          )}
         </div>
 
         {/* Market list */}
         <div>
-          <div className="mb-1.5 px-2 text-xs font-semibold text-[#5C6475]">
-            Market
-          </div>
-          <nav className="space-y-0.5" aria-label="Filter by market">
-            <button
-              type="button"
-              onClick={() => {
-                setMarket("all");
-                onSelectMobile?.();
-              }}
-              className={cn(
-                "flex w-full cursor-pointer items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors",
-                market === "all"
-                  ? "bg-[#EFF6FF] font-semibold text-[#1D4ED8]"
-                  : "text-[#141821] hover:bg-white"
-              )}
-            >
-              <span>All markets</span>
-              <span
+          {renderSectionToggle(
+            "market",
+            "Market",
+            market === "all" ? "All markets" : market
+          )}
+          {openSections.market && (
+            <nav className="mt-1 space-y-0.5" aria-label="Filter by market">
+              <button
+                type="button"
+                onClick={() => {
+                  setMarket("all");
+                  onSelectMobile?.();
+                }}
                 className={cn(
-                  "font-mono text-xs tabular-nums",
-                  market === "all" ? "text-[#1D4ED8]" : "text-[#5C6475]"
+                  "flex w-full cursor-pointer items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors",
+                  market === "all"
+                    ? "bg-[#EFF6FF] font-semibold text-[#1D4ED8]"
+                    : "text-[#141821] hover:bg-white"
                 )}
               >
-                {marketCounts.total}
-              </span>
-            </button>
-            {marketCounts.entries.map(([mkt, cnt]) => {
-              const active = market === mkt;
+                <span>All markets</span>
+                <span
+                  className={cn(
+                    "font-mono text-xs tabular-nums",
+                    market === "all" ? "text-[#1D4ED8]" : "text-[#5C6475]"
+                  )}
+                >
+                  {marketCounts.total}
+                </span>
+              </button>
+              {marketCounts.entries.map(([mkt, cnt]) => {
+                const active = market === mkt;
+                return (
+                  <button
+                    key={mkt}
+                    type="button"
+                    onClick={() => {
+                      setMarket(mkt);
+                      onSelectMobile?.();
+                    }}
+                    className={cn(
+                      "flex w-full cursor-pointer items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors",
+                      active
+                        ? "bg-[#EFF6FF] font-semibold text-[#1D4ED8]"
+                        : "text-[#141821] hover:bg-white"
+                    )}
+                  >
+                    <span className="truncate">{mkt}</span>
+                    <span
+                      className={cn(
+                        "ml-2 font-mono text-xs tabular-nums",
+                        active ? "text-[#1D4ED8]" : "text-[#5C6475]"
+                      )}
+                    >
+                      {cnt}
+                    </span>
+                  </button>
+                );
+              })}
+            </nav>
+          )}
+        </div>
+
+        {/* Period 2-level picker */}
+        <div>
+          <div className="mb-1.5 px-2 text-xs font-semibold text-[#5C6475]">
+            Period
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {(
+              [
+                { id: "last3", label: "Last 3 mo" },
+                { id: "all", label: "All time" },
+              ] as const
+            ).map((preset) => {
+              const active = period === preset.id;
               return (
                 <button
-                  key={mkt}
+                  key={preset.id}
                   type="button"
                   onClick={() => {
-                    setMarket(mkt);
+                    setPeriod(preset.id);
                     onSelectMobile?.();
                   }}
                   className={cn(
-                    "flex w-full cursor-pointer items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors",
+                    "cursor-pointer rounded-lg border px-2 py-1.5 text-center text-xs font-medium transition-colors",
                     active
-                      ? "bg-[#EFF6FF] font-semibold text-[#1D4ED8]"
-                      : "text-[#141821] hover:bg-white"
+                      ? "border-[#1D4ED8] bg-[#EFF6FF] font-semibold text-[#1D4ED8]"
+                      : "border-[#E2E6EE] bg-white text-[#141821] hover:bg-[#F6F7F9]"
                   )}
                 >
-                  <span className="truncate">{mkt}</span>
-                  <span
-                    className={cn(
-                      "ml-2 font-mono text-xs tabular-nums",
-                      active ? "text-[#1D4ED8]" : "text-[#5C6475]"
-                    )}
-                  >
-                    {cnt}
-                  </span>
+                  {preset.label}
                 </button>
               );
             })}
-          </nav>
-        </div>
+          </div>
 
-        {/* Period select */}
-        <div>
-          <label className="block px-2 text-xs font-semibold text-[#5C6475]">
-            Period
-            <select
-              value={period}
-              onChange={(e) => setPeriod(e.target.value)}
-              className="mt-1.5 h-9 w-full rounded-lg border border-[#E2E6EE] bg-white px-2.5 text-[13px] font-medium text-[#141821] focus:border-[#1D4ED8] focus:outline-none"
-            >
-              <option value="last3">Last 3 months</option>
-              <option value="all">All time</option>
-              {availableMonths.map((ym) => (
-                <option key={ym} value={ym}>
-                  {formatMonthLabel(ym)}
-                </option>
-              ))}
-            </select>
-          </label>
+          {availableYears.length > 0 && (
+            <div className="mt-1.5 space-y-1">
+              {availableYears.map((yr) => {
+                const isExpanded = expandedYear === yr;
+                const yearMonths = monthsByYear.get(yr);
+                const isYearAll = period === `year:${yr}`;
+                const isMonthInYear = period.startsWith(`${yr}-`);
+                const activeMonthBadge = isYearAll
+                  ? "All"
+                  : isMonthInYear
+                    ? MONTH_SHORT[Number(period.slice(5, 7)) - 1] ??
+                      period.slice(5)
+                    : null;
+
+                return (
+                  <div
+                    key={yr}
+                    className="overflow-hidden rounded-lg border border-[#E2E6EE] bg-white"
+                  >
+                    <button
+                      type="button"
+                      aria-expanded={isExpanded}
+                      onClick={() =>
+                        setExpandedYear((prev) => (prev === yr ? null : yr))
+                      }
+                      className={cn(
+                        "flex w-full cursor-pointer items-center justify-between px-2.5 py-1.5 text-left text-[13px] transition-colors hover:bg-[#F6F7F9]",
+                        activeMonthBadge
+                          ? "font-semibold text-[#141821]"
+                          : "font-medium text-[#141821]"
+                      )}
+                    >
+                      <span className="flex items-center gap-1.5">
+                        {isExpanded ? (
+                          <ChevronDown className="size-3.5 shrink-0 text-[#5C6475]" />
+                        ) : (
+                          <ChevronRight className="size-3.5 shrink-0 text-[#5C6475]" />
+                        )}
+                        <span className="font-mono tabular-nums">{yr}</span>
+                      </span>
+                      {activeMonthBadge && (
+                        <span className="text-xs font-semibold text-[#1D4ED8]">
+                          {activeMonthBadge}
+                        </span>
+                      )}
+                    </button>
+
+                    {isExpanded && (
+                      <div className="space-y-1.5 border-t border-[#ECEFF4] bg-[#F8F9FB] p-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPeriod(`year:${yr}`);
+                            onSelectMobile?.();
+                          }}
+                          className={cn(
+                            "w-full cursor-pointer rounded-md px-2 py-1 text-left text-xs font-medium transition-colors",
+                            isYearAll
+                              ? "bg-[#1D4ED8] text-white"
+                              : "bg-white text-[#141821] hover:bg-[#EFF6FF] hover:text-[#1D4ED8]"
+                          )}
+                        >
+                          All of {yr}
+                        </button>
+                        <div className="grid grid-cols-4 gap-1">
+                          {MONTH_SHORT.map((label, idx) => {
+                            const ym = `${yr}-${String(idx + 1).padStart(2, "0")}`;
+                            const hasData = yearMonths?.has(ym) ?? false;
+                            const active = period === ym;
+                            return (
+                              <button
+                                key={ym}
+                                type="button"
+                                disabled={!hasData}
+                                onClick={() => {
+                                  setPeriod(ym);
+                                  onSelectMobile?.();
+                                }}
+                                className={cn(
+                                  "rounded-md py-1 text-center text-[11px] font-medium transition-colors",
+                                  active
+                                    ? "cursor-pointer bg-[#1D4ED8] text-white"
+                                    : hasData
+                                      ? "cursor-pointer bg-white text-[#141821] hover:bg-[#EFF6FF] hover:text-[#1D4ED8]"
+                                      : "cursor-not-allowed bg-transparent text-[#C0C6D4]"
+                                )}
+                              >
+                                {label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Bug category list */}
         <div>
-          <div className="mb-1.5 px-2 text-xs font-semibold text-[#5C6475]">
-            Bug category
-          </div>
-          <nav className="space-y-0.5" aria-label="Filter by bug category">
-            <button
-              type="button"
-              onClick={() => {
-                setModuleFilter("all");
-                onSelectMobile?.();
-              }}
-              className={cn(
-                "flex w-full cursor-pointer items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors",
-                moduleFilter === "all"
-                  ? "bg-[#EFF6FF] font-semibold text-[#1D4ED8]"
-                  : "text-[#141821] hover:bg-white"
-              )}
+          {renderSectionToggle(
+            "category",
+            "Bug category",
+            moduleFilter === "all" ? "All" : moduleFilter
+          )}
+          {openSections.category && (
+            <nav
+              className="mt-1 space-y-0.5"
+              aria-label="Filter by bug category"
             >
-              <span>All categories</span>
-              <span
+              <button
+                type="button"
+                onClick={() => {
+                  setModuleFilter("all");
+                  onSelectMobile?.();
+                }}
                 className={cn(
-                  "font-mono text-xs tabular-nums",
-                  moduleFilter === "all" ? "text-[#1D4ED8]" : "text-[#5C6475]"
+                  "flex w-full cursor-pointer items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors",
+                  moduleFilter === "all"
+                    ? "bg-[#EFF6FF] font-semibold text-[#1D4ED8]"
+                    : "text-[#141821] hover:bg-white"
                 )}
               >
-                {moduleCounts.total}
-              </span>
-            </button>
-            {visibleModules.map((mod) => {
-              const active = moduleFilter === mod;
-              const cnt = moduleCounts.map.get(mod) ?? 0;
-              return (
-                <button
-                  key={mod}
-                  type="button"
-                  onClick={() => {
-                    setModuleFilter(mod);
-                    onSelectMobile?.();
-                  }}
+                <span>All categories</span>
+                <span
                   className={cn(
-                    "flex w-full cursor-pointer items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors",
-                    active
-                      ? "bg-[#EFF6FF] font-semibold text-[#1D4ED8]"
-                      : "text-[#141821] hover:bg-white"
+                    "font-mono text-xs tabular-nums",
+                    moduleFilter === "all" ? "text-[#1D4ED8]" : "text-[#5C6475]"
                   )}
                 >
-                  <span className="truncate">{mod}</span>
-                  <span
+                  {moduleCounts.total}
+                </span>
+              </button>
+              {visibleModules.map((mod) => {
+                const active = moduleFilter === mod;
+                const cnt = moduleCounts.map.get(mod) ?? 0;
+                return (
+                  <button
+                    key={mod}
+                    type="button"
+                    onClick={() => {
+                      setModuleFilter(mod);
+                      onSelectMobile?.();
+                    }}
                     className={cn(
-                      "ml-2 font-mono text-xs tabular-nums",
-                      active ? "text-[#1D4ED8]" : "text-[#5C6475]"
+                      "flex w-full cursor-pointer items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors",
+                      active
+                        ? "bg-[#EFF6FF] font-semibold text-[#1D4ED8]"
+                        : "text-[#141821] hover:bg-white"
                     )}
                   >
-                    {cnt}
-                  </span>
-                </button>
-              );
-            })}
-          </nav>
+                    <span className="truncate">{mod}</span>
+                    <span
+                      className={cn(
+                        "ml-2 font-mono text-xs tabular-nums",
+                        active ? "text-[#1D4ED8]" : "text-[#5C6475]"
+                      )}
+                    >
+                      {cnt}
+                    </span>
+                  </button>
+                );
+              })}
+            </nav>
+          )}
         </div>
 
         {/* Request type segmented control */}
@@ -1365,7 +1558,7 @@ export function BugSheetsDashboard() {
                 <h1 className="text-xl font-semibold leading-tight tracking-[-0.015em] [font-variation-settings:normal] text-[#141821]">
                   Bug Sheets
                 </h1>
-                <p className="text-xs text-[#5C6475]">{activeSheetTab}</p>
+                <p className="text-xs text-[#5C6475]">Private triage access</p>
               </div>
             </div>
 
@@ -1390,26 +1583,6 @@ export function BugSheetsDashboard() {
                 <LogIn className="size-4" />
                 {gisReady ? "Sign in with Google" : "Loading Google Sign-In..."}
               </button>
-            </div>
-
-            <div className="mt-5 border-t border-[#ECEFF4] pt-4">
-              <button
-                type="button"
-                onClick={toggleSettings}
-                className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-[#475063] hover:text-[#141821]"
-              >
-                <Settings className="size-3.5" />
-                Sheet settings
-                {showSettings ? (
-                  <ChevronUp className="size-3.5" />
-                ) : (
-                  <ChevronDown className="size-3.5" />
-                )}
-              </button>
-
-              {showSettings && (
-                <div className="mt-3">{renderSettingsPanel()}</div>
-              )}
             </div>
           </section>
         </main>

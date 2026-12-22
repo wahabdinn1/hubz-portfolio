@@ -43,3 +43,5 @@ next-env.d.ts
 # cloudflare & local plan workspace
 /.wrangler/
 /.superpowers/
+.dev.vars
+.dev.vars.*
