@@ -112,9 +112,9 @@ test("static export generates unified routes, /works, OAuth relay, public files,
     "utf8"
   );
   assert.ok(
-    !bugSheetsSource.includes("NEXT_PUBLIC_BUG_SHEET_ID") &&
-      !bugSheetsSource.includes("NEXT_PUBLIC_BUG_SHEET_TAB"),
-    "bug-sheets-dashboard.tsx must not read sheet ID or tab from NEXT_PUBLIC_* client env"
+    !bugSheetsSource.includes("NEXT_PUBLIC_") &&
+      !bugSheetsSource.includes("accounts.google.com/gsi/client"),
+    "bug-sheets-dashboard.tsx must not read NEXT_PUBLIC_* client env or load browser GSI client"
   );
 
   const headerSource = fs.readFileSync(

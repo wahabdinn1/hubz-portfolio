@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import Script from "next/script";
 import {
   Check,
   ChevronDown,
@@ -33,40 +32,12 @@ import {
 } from "@/lib/bug-sheets";
 import { cn } from "@/lib/utils";
 
-declare global {
-  interface Window {
-    google?: {
-      accounts?: {
-        oauth2?: {
-          initTokenClient: (config: {
-            client_id: string;
-            scope: string;
-            callback: (response: {
-              access_token?: string;
-              expires_in?: number;
-              error?: string;
-              error_description?: string;
-            }) => void;
-            error_callback?: (err: { type?: string; message?: string }) => void;
-          }) => {
-            requestAccessToken: (override?: { prompt?: string }) => void;
-          };
-          revoke: (token: string, done?: () => void) => void;
-        };
-      };
-    };
-  }
-}
-
-const DEFAULT_CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ?? "";
-const SHEETS_SCOPE =
-  "https://www.googleapis.com/auth/spreadsheets.readonly https://www.googleapis.com/auth/userinfo.email";
+const AUTO_REFRESH_MS = 2 * 60 * 1000;
+const VISIBILITY_REFRESH_MIN_AGE_MS = 30 * 1000;
 
 const LS_KEYS = {
   sheetId: "hubz_bug_sheets_id",
   sheetTab: "hubz_bug_sheets_tab",
-  clientId: "hubz_bug_sheets_client_id",
-  token: "hubz_bug_sheets_oauth",
 } as const;
 
 const STORAGE_SYNC_EVENT = "hubz-bug-sheets-storage";
@@ -74,11 +45,7 @@ const STORAGE_SYNC_EVENT = "hubz-bug-sheets-storage";
 type StatusFilter = "open" | "not_done" | "all" | BugStatus;
 type GroupMode = "status" | "module" | "flat";
 type SortDir = "newest" | "oldest";
-
-interface StoredSession {
-  token: string;
-  expiresAt: number;
-}
+type AuthStatus = "checking" | "signed_out" | "signed_in";
 
 const MARKET_ORDER = [
   "Indonesia",
@@ -160,65 +127,6 @@ function readLocalRaw(key: string): string | null {
   }
 }
 
-function readStoredToken(): StoredSession | null {
-  const raw = readLocalRaw(LS_KEYS.token);
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as Partial<StoredSession>;
-    if (
-      typeof parsed.token === "string" &&
-      parsed.token.length > 0 &&
-      typeof parsed.expiresAt === "number" &&
-      parsed.expiresAt > Date.now()
-    ) {
-      return { token: parsed.token, expiresAt: parsed.expiresAt };
-    }
-  } catch {
-    // Ignore malformed token payload
-  }
-  return null;
-}
-
-function parseSessionPayload(raw: string | null): StoredSession | null {
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as Partial<StoredSession>;
-    if (
-      typeof parsed.token === "string" &&
-      parsed.token.length > 0 &&
-      typeof parsed.expiresAt === "number"
-    ) {
-      return { token: parsed.token, expiresAt: parsed.expiresAt };
-    }
-  } catch {
-    // Ignore malformed JSON
-  }
-  return null;
-}
-
-function saveStoredToken(token: string, expiresInSeconds?: number) {
-  const ttl = Math.max(60, (expiresInSeconds ?? 3600) - 60);
-  const payload: StoredSession = {
-    token,
-    expiresAt: Date.now() + ttl * 1000,
-  };
-  try {
-    window.localStorage.setItem(LS_KEYS.token, JSON.stringify(payload));
-  } catch {
-    // Ignore storage quota errors
-  }
-  emitStorageSync();
-}
-
-function clearStoredToken() {
-  try {
-    window.localStorage.removeItem(LS_KEYS.token);
-  } catch {
-    // Ignore storage errors
-  }
-  emitStorageSync();
-}
-
 function getLatestThreeMonths(tickets: BugTicket[]): Set<string> {
   const months = Array.from(
     new Set(tickets.map((t) => t.monthKey).filter(Boolean))
@@ -249,12 +157,7 @@ function statusMatches(status: BugStatus, filter: StatusFilter): boolean {
 }
 
 export function BugSheetsDashboard() {
-  // Stored session & sheet config read cleanly via useSyncExternalStore (hydration-safe)
-  const rawTokenJson = React.useSyncExternalStore(
-    subscribeStorage,
-    () => readLocalRaw(LS_KEYS.token),
-    () => null
-  );
+  // Optional per-browser sheet overrides read via useSyncExternalStore (hydration-safe)
   const storedSheetId = React.useSyncExternalStore(
     subscribeStorage,
     () => readLocalRaw(LS_KEYS.sheetId),
@@ -265,20 +168,9 @@ export function BugSheetsDashboard() {
     () => readLocalRaw(LS_KEYS.sheetTab),
     () => null
   );
-  const storedClientId = React.useSyncExternalStore(
-    subscribeStorage,
-    () => readLocalRaw(LS_KEYS.clientId),
-    () => null
-  );
 
-  const session = React.useMemo(
-    () => parseSessionPayload(rawTokenJson),
-    [rawTokenJson]
-  );
-  const accessToken = session?.token ?? null;
   const activeSheetIdInput = storedSheetId ?? "";
   const activeSheetTab = storedSheetTab ?? "";
-  const activeClientId = storedClientId || DEFAULT_CLIENT_ID;
   const resolvedSheetId = React.useMemo(
     () => extractSpreadsheetId(activeSheetIdInput),
     [activeSheetIdInput]
@@ -288,10 +180,14 @@ export function BugSheetsDashboard() {
   const [showSettings, setShowSettings] = React.useState(false);
   const [draftSheetId, setDraftSheetId] = React.useState("");
   const [draftSheetTab, setDraftSheetTab] = React.useState("");
-  const [draftClientId, setDraftClientId] = React.useState(DEFAULT_CLIENT_ID);
 
-  // Data & OAuth state
-  const [gisReady, setGisReady] = React.useState(false);
+  // Data & cookie-session state
+  const [authStatus, setAuthStatus] = React.useState<AuthStatus>("checking");
+  const authStatusRef = React.useRef<AuthStatus>("checking");
+  const hasCheckedAuthRef = React.useRef(false);
+  const loadingRef = React.useRef(false);
+  const lastSyncedAtRef = React.useRef(0);
+  const [userEmail, setUserEmail] = React.useState<string | null>(null);
   const [tickets, setTickets] = React.useState<BugTicket[]>([]);
   const [serverSheetUrl, setServerSheetUrl] = React.useState<string | null>(
     null
@@ -342,16 +238,28 @@ export function BugSheetsDashboard() {
     renderLimitState.key === filterKey ? renderLimitState.limit : 120;
 
   const fetchSheetData = React.useCallback(
-    async (token: string, sid: string, tab: string): Promise<boolean> => {
-      setLoading(true);
-      setError(null);
+    async ({
+      sid,
+      tab,
+      silent = false,
+      initialCheck = false,
+    }: {
+      sid: string;
+      tab: string;
+      silent?: boolean;
+      initialCheck?: boolean;
+    }): Promise<boolean> => {
+      if (loadingRef.current) return false;
+      loadingRef.current = true;
+      if (!silent) {
+        setLoading(true);
+        setError(null);
+      }
       try {
         const res = await fetch("/api/bug-sheets", {
           method: "POST",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
-          },
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             sheetId: sid.trim() || undefined,
             sheetTab: tab.trim() || undefined,
@@ -367,10 +275,18 @@ export function BugSheetsDashboard() {
             // ignore json parse error
           }
           if (res.status === 401) {
-            clearStoredToken();
+            authStatusRef.current = "signed_out";
+            setAuthStatus("signed_out");
+            setUserEmail(null);
+            setTickets([]);
+            setServerSheetUrl(null);
+            setLastSynced(null);
+            lastSyncedAtRef.current = 0;
+            if (initialCheck) {
+              return false;
+            }
             throw new Error(
-              apiErr ||
-                "Google session expired or requires email permission. Click Sign in with Google again."
+              apiErr || "Session expired. Sign in with Google again."
             );
           }
           if (res.status === 404 && !apiErr) {
@@ -386,10 +302,18 @@ export function BugSheetsDashboard() {
         const data = (await res.json()) as {
           values?: string[][];
           sheetUrl?: string;
+          email?: string;
         };
         const parsed = parseSheetValues(data.values ?? []);
+        authStatusRef.current = "signed_in";
+        setAuthStatus("signed_in");
         setTickets(parsed);
         setServerSheetUrl(data.sheetUrl ?? null);
+        if (typeof data.email === "string" && data.email) {
+          setUserEmail(data.email);
+        }
+        setError(null);
+        lastSyncedAtRef.current = Date.now();
         setLastSynced(
           new Date().toLocaleTimeString([], {
             hour: "2-digit",
@@ -399,83 +323,119 @@ export function BugSheetsDashboard() {
         );
         return true;
       } catch (err) {
+        if (initialCheck) {
+          authStatusRef.current = "signed_out";
+          setAuthStatus("signed_out");
+        }
         setError(
           err instanceof Error ? err.message : "Failed to load sheet data."
         );
         return false;
       } finally {
-        setLoading(false);
+        loadingRef.current = false;
+        if (!silent) {
+          setLoading(false);
+        }
       }
     },
     []
   );
 
-  // Auto-load sheet on refresh or sign-in when a valid session exists
+  // Check 24h cookie session on mount and reload when browser overrides change
   React.useEffect(() => {
-    if (!session) return;
     let active = true;
     void (async () => {
       await Promise.resolve();
       if (!active) return;
-      const valid = readStoredToken();
-      if (!valid || valid.token !== session.token) {
-        clearStoredToken();
+
+      const params = new URLSearchParams(window.location.search);
+      const authErrCode = params.get("auth_error");
+      if (authErrCode) {
+        window.history.replaceState({}, "", window.location.pathname);
+        const authMessages: Record<string, string> = {
+          access_denied: "Google sign-in was cancelled or denied.",
+          unauthorized:
+            "Access denied. This Google account is not in ALLOWED_EMAILS.",
+          invalid_state:
+            "Login state expired or invalid. Click Sign in with Google again.",
+          token_exchange:
+            "Google OAuth token exchange failed. Check Client ID, Secret, and redirect URI.",
+          server_config:
+            "Server OAuth secrets are not configured in Cloudflare Workers yet.",
+        };
+        authStatusRef.current = "signed_out";
+        hasCheckedAuthRef.current = true;
+        setAuthStatus("signed_out");
+        setError(
+          authMessages[authErrCode] || "Google sign-in failed. Try again."
+        );
         return;
       }
-      await fetchSheetData(valid.token, resolvedSheetId, activeSheetTab);
+
+      if (hasCheckedAuthRef.current && authStatusRef.current === "signed_out") {
+        return;
+      }
+
+      const initialCheck = !hasCheckedAuthRef.current;
+      hasCheckedAuthRef.current = true;
+      await fetchSheetData({
+        sid: resolvedSheetId,
+        tab: activeSheetTab,
+        initialCheck,
+      });
     })();
     return () => {
       active = false;
     };
-  }, [session, fetchSheetData, resolvedSheetId, activeSheetTab]);
+  }, [fetchSheetData, resolvedSheetId, activeSheetTab]);
 
-  const handleSignIn = React.useCallback(
-    (promptMode: "" | "consent" | "select_account" = "select_account") => {
-      const cid = activeClientId.trim();
-      if (!cid) {
-        setError("Google OAuth Client ID is not configured on this deployment.");
-        return;
+  // Silent auto-refresh every 2m and on tab return while signed in
+  React.useEffect(() => {
+    if (authStatus !== "signed_in") return;
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === "visible" && !loadingRef.current) {
+        void fetchSheetData({
+          sid: resolvedSheetId,
+          tab: activeSheetTab,
+          silent: true,
+        });
       }
-      const oauth2 = window.google?.accounts?.oauth2;
-      if (!oauth2) {
-        setError("Google Sign-In is still loading. Try again in a second.");
-        return;
+    }, AUTO_REFRESH_MS);
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState !== "visible" || loadingRef.current) return;
+      if (Date.now() - lastSyncedAtRef.current >= VISIBILITY_REFRESH_MIN_AGE_MS) {
+        void fetchSheetData({
+          sid: resolvedSheetId,
+          tab: activeSheetTab,
+          silent: true,
+        });
       }
-      setError(null);
-      const tokenClient = oauth2.initTokenClient({
-        client_id: cid,
-        scope: SHEETS_SCOPE,
-        callback: (resp) => {
-          if (resp.error || !resp.access_token) {
-            setError(
-              resp.error_description ||
-                resp.error ||
-                "Google sign-in was cancelled or blocked."
-            );
-            return;
-          }
-          saveStoredToken(resp.access_token, resp.expires_in);
-        },
-        error_callback: (err) => {
-          setError(
-            err.message ||
-              `Sign-in popup failed (${err.type ?? "unknown"}). Allow popups for this site.`
-          );
-        },
+    };
+
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [authStatus, fetchSheetData, resolvedSheetId, activeSheetTab]);
+
+  const handleSignOut = async () => {
+    try {
+      await fetch("/api/auth/logout", {
+        method: "POST",
+        credentials: "same-origin",
       });
-      tokenClient.requestAccessToken({ prompt: promptMode });
-    },
-    [activeClientId]
-  );
-
-  const handleSignOut = () => {
-    if (accessToken && window.google?.accounts?.oauth2) {
-      window.google.accounts.oauth2.revoke(accessToken);
+    } catch {
+      // Clear client state even if revoke fails
     }
-    clearStoredToken();
+    authStatusRef.current = "signed_out";
+    setAuthStatus("signed_out");
+    setUserEmail(null);
     setTickets([]);
     setServerSheetUrl(null);
     setLastSynced(null);
+    lastSyncedAtRef.current = 0;
     setSelectedRowNumber(null);
     setMobileDetailOpen(false);
     setShowSettings(false);
@@ -487,7 +447,6 @@ export function BugSheetsDashboard() {
       if (!open) {
         setDraftSheetId(activeSheetIdInput);
         setDraftSheetTab(activeSheetTab);
-        setDraftClientId(activeClientId);
       }
       return !open;
     });
@@ -506,7 +465,6 @@ export function BugSheetsDashboard() {
     try {
       saveOrClear(LS_KEYS.sheetId, draftSheetId);
       saveOrClear(LS_KEYS.sheetTab, draftSheetTab);
-      saveOrClear(LS_KEYS.clientId, draftClientId);
     } catch {
       // ignore storage errors
     }
@@ -858,7 +816,7 @@ export function BugSheetsDashboard() {
       onSubmit={handleSaveSettings}
       className="rounded-xl border border-[#E2E6EE] bg-white p-4 shadow-xs"
     >
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2">
         <label className="flex flex-col gap-1 text-xs font-medium text-[#475063]">
           Spreadsheet URL or ID (optional override)
           <input
@@ -876,16 +834,6 @@ export function BugSheetsDashboard() {
             value={draftSheetTab}
             onChange={(e) => setDraftSheetTab(e.target.value)}
             placeholder="Leave blank to use server default"
-            className="h-9 rounded-lg border border-[#E2E6EE] bg-[#F6F7F9] px-3 font-mono text-xs text-[#141821] focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
-          />
-        </label>
-        <label className="flex flex-col gap-1 text-xs font-medium text-[#475063]">
-          Google OAuth Client ID
-          <input
-            type="text"
-            value={draftClientId}
-            onChange={(e) => setDraftClientId(e.target.value)}
-            placeholder="xxxx.apps.googleusercontent.com"
             className="h-9 rounded-lg border border-[#E2E6EE] bg-[#F6F7F9] px-3 font-mono text-xs text-[#141821] focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
           />
         </label>
@@ -1536,18 +1484,23 @@ export function BugSheetsDashboard() {
 
   return (
     <div className="min-h-screen bg-[#F6F7F9] text-[14px] leading-normal text-[#141821]">
-      <Script
-        src="https://accounts.google.com/gsi/client"
-        strategy="afterInteractive"
-        onReady={() => setGisReady(true)}
-        onError={() =>
-          setError(
-            "Failed to load Google Sign-In script. Check your internet connection."
-          )
-        }
-      />
-
-      {!accessToken ? (
+      {authStatus === "checking" ? (
+        <main className="flex min-h-screen flex-col items-center justify-center px-4 py-12">
+          <section className="w-full max-w-md rounded-xl border border-[#E2E6EE] bg-white p-7 shadow-xs">
+            <div className="flex items-center gap-3">
+              <div className="flex size-10 items-center justify-center rounded-lg border border-[#E2E6EE] bg-[#F6F7F9] text-[#1D4ED8]">
+                <ShieldCheck className="size-5" />
+              </div>
+              <div>
+                <h1 className="text-xl font-semibold leading-tight tracking-[-0.015em] [font-variation-settings:normal] text-[#141821]">
+                  Bug Sheets
+                </h1>
+                <p className="text-xs text-[#5C6475]">Checking session...</p>
+              </div>
+            </div>
+          </section>
+        </main>
+      ) : authStatus === "signed_out" ? (
         <main className="flex min-h-screen flex-col items-center justify-center px-4 py-12">
           <section className="w-full max-w-md rounded-xl border border-[#E2E6EE] bg-white p-7 shadow-xs">
             <div className="flex items-center gap-3">
@@ -1564,7 +1517,7 @@ export function BugSheetsDashboard() {
 
             <p className="mt-4 text-sm leading-relaxed text-[#475063]">
               Read-only triage view connected to your Google account. Your
-              session stays active for 1 hour across page refreshes.
+              session stays active for 24 hours across page refreshes.
             </p>
 
             {error && (
@@ -1574,15 +1527,13 @@ export function BugSheetsDashboard() {
             )}
 
             <div className="mt-5">
-              <button
-                type="button"
-                onClick={() => handleSignIn("select_account")}
-                disabled={!gisReady || loading}
-                className="flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] px-4 text-sm font-medium text-white transition-colors hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-60"
+              <a
+                href="/api/auth/login"
+                className="flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] px-4 text-sm font-medium text-white transition-colors hover:bg-[#1E40AF]"
               >
                 <LogIn className="size-4" />
-                {gisReady ? "Sign in with Google" : "Loading Google Sign-In..."}
-              </button>
+                Sign in with Google
+              </a>
             </div>
           </section>
         </main>
@@ -1597,8 +1548,8 @@ export function BugSheetsDashboard() {
                 </h1>
                 <span className="hidden truncate font-mono text-xs text-[#5C6475] sm:inline">
                   {lastSynced
-                    ? `Synced ${lastSynced} (${tickets.length} rows)`
-                    : "Read-only"}
+                    ? `Synced ${lastSynced} (${tickets.length} rows, auto 2m)`
+                    : userEmail || "Read-only"}
                 </span>
               </div>
 
@@ -1661,11 +1612,10 @@ export function BugSheetsDashboard() {
                 <button
                   type="button"
                   onClick={() =>
-                    void fetchSheetData(
-                      accessToken,
-                      resolvedSheetId,
-                      activeSheetTab
-                    )
+                    void fetchSheetData({
+                      sid: resolvedSheetId,
+                      tab: activeSheetTab,
+                    })
                   }
                   disabled={loading}
                   title="Refresh from Google Sheets"
@@ -1705,8 +1655,8 @@ export function BugSheetsDashboard() {
 
                 <button
                   type="button"
-                  onClick={handleSignOut}
-                  title="Sign out"
+                  onClick={() => void handleSignOut()}
+                  title={userEmail ? `Sign out (${userEmail})` : "Sign out"}
                   className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-[#E2E6EE] bg-white px-2.5 text-xs font-medium text-[#475063] hover:bg-[#F6F7F9] sm:px-3"
                 >
                   <LogOut className="size-3.5" />
