@@ -6,14 +6,17 @@ import {
   Copy,
   ExternalLink,
   Paperclip,
+  RefreshCw,
   X,
 } from "lucide-react";
 import { STATUS_STYLE } from "@/components/bug-sheets-filters";
 import {
+  EDITABLE_STATUSES,
   collapseBlankLines,
   isTicketNewToday,
   tokenizeRichText,
   type BugTicket,
+  type EditableBugStatus,
 } from "@/lib/bug-sheets";
 import { cn } from "@/lib/utils";
 
@@ -30,6 +33,8 @@ interface BugSheetsDetailPaneProps {
   onCopyRowId: (rowNumber: number) => void;
   copiedSingleRow: number | null;
   onCopySingleWa: (ticket: BugTicket) => void;
+  updatingStatusRow: number | null;
+  onUpdateStatus: (ticket: BugTicket, nextStatus: EditableBugStatus) => void;
   sheetUrl: string | null;
   onCloseMobile: () => void;
 }
@@ -167,6 +172,8 @@ export function BugSheetsDetailPane({
   onCopyRowId,
   copiedSingleRow,
   onCopySingleWa,
+  updatingStatusRow,
+  onUpdateStatus,
   sheetUrl,
   onCloseMobile,
 }: BugSheetsDetailPaneProps) {
@@ -313,15 +320,56 @@ export function BugSheetsDetailPane({
       </h2>
 
       <div className="mt-2.5 flex flex-wrap items-center gap-2">
-        <span
+        <div
           className={cn(
-            "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium",
-            style.pill
+            "relative inline-flex items-center gap-1.5 rounded-full border py-0.5 pr-6 pl-2.5 text-xs font-medium transition-opacity focus-within:ring-2 focus-within:ring-bs-accent",
+            style.pill,
+            updatingStatusRow === ticket.rowNumber && "opacity-70"
           )}
         >
-          <span className={cn("size-1.5 rounded-full", style.dot)} />
-          {ticket.status}
-        </span>
+          {updatingStatusRow === ticket.rowNumber ? (
+            <RefreshCw
+              className="size-3 shrink-0 animate-spin"
+              aria-hidden="true"
+            />
+          ) : (
+            <span
+              className={cn("size-1.5 shrink-0 rounded-full", style.dot)}
+              aria-hidden="true"
+            />
+          )}
+          <select
+            aria-label="Update ticket status (Column J)"
+            value={ticket.status}
+            disabled={updatingStatusRow === ticket.rowNumber}
+            onChange={(e) => {
+              const next = e.target.value;
+              if (next !== ticket.status) {
+                onUpdateStatus(ticket, next as EditableBugStatus);
+              }
+            }}
+            className="cursor-pointer appearance-none bg-transparent pr-1 font-medium text-current focus-visible:outline-none disabled:cursor-not-allowed"
+          >
+            {EDITABLE_STATUSES.map((st) => (
+              <option key={st} value={st} className="bg-bs-surface text-bs-ink">
+                {st}
+              </option>
+            ))}
+            {ticket.status === "Other" && (
+              <option
+                value="Other"
+                disabled
+                className="bg-bs-surface text-bs-ink-muted"
+              >
+                {ticket.rawStatus || "Other"}
+              </option>
+            )}
+          </select>
+          <ChevronDown
+            className="pointer-events-none absolute right-2 size-3 shrink-0 opacity-70"
+            aria-hidden="true"
+          />
+        </div>
         {isNewToday && (
           <span className="inline-flex items-center rounded-full border border-bs-success-border bg-bs-success-bg px-2.5 py-0.5 text-xs font-medium text-bs-success-ink">
             New

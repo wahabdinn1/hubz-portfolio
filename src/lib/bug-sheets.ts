@@ -57,6 +57,28 @@ export const STATUS_ORDER: readonly BugStatus[] = [
   "Other",
 ] as const;
 
+export type EditableBugStatus = Exclude<BugStatus, "Other">;
+
+export const EDITABLE_STATUSES: readonly EditableBugStatus[] = [
+  "Empty",
+  "To-Do",
+  "Need Clarity",
+  "In - Progress",
+  "Not A Bug",
+  "On Hold",
+  "Not Live",
+  "Deprecated",
+  "Done",
+] as const;
+
+export function isEditableBugStatus(value: string): value is EditableBugStatus {
+  return (EDITABLE_STATUSES as readonly string[]).includes(value);
+}
+
+export function statusToSheetCellValue(status: EditableBugStatus): string {
+  return status === "Empty" ? "" : status;
+}
+
 export interface BugTicket {
   rowNumber: number;
   timestampRaw: string;

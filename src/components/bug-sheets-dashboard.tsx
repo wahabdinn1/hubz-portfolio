@@ -32,11 +32,14 @@ import {
   extractSpreadsheetId,
   formatForWhatsApp,
   formatLocalDateIso,
+  isOpenStatus,
   isTicketNewToday,
   parseSheetValues,
   statusMatches,
+  statusToSheetCellValue,
   type BugModule,
   type BugTicket,
+  type EditableBugStatus,
   type StatusFilter,
 } from "@/lib/bug-sheets";
 import { cn } from "@/lib/utils";
@@ -119,7 +122,8 @@ export function BugSheetsDashboard() {
     wa: number | null;
     single: number | null;
     rowPill: number | null;
-  }>({ wa: null, single: null, rowPill: null });
+    statusSaved: number | null;
+  }>({ wa: null, single: null, rowPill: null, statusSaved: null });
 
   const [userEmail, setUserEmail] = React.useState<string | null>(null);
   const [tickets, setTickets] = React.useState<BugTicket[]>([]);
@@ -132,6 +136,12 @@ export function BugSheetsDashboard() {
   const [todayIso, setTodayIso] = React.useState<string>(() =>
     formatLocalDateIso()
   );
+  const [updatingStatusRow, setUpdatingStatusRow] = React.useState<
+    number | null
+  >(null);
+  const [statusSavedNotice, setStatusSavedNotice] = React.useState<
+    string | null
+  >(null);
 
   const [period, setPeriod] = React.useState<string>("last3");
   const [expandedYear, setExpandedYear] = React.useState<string | null>(null);
@@ -174,7 +184,7 @@ export function BugSheetsDashboard() {
     renderLimitState.key === filterKey ? renderLimitState.limit : 120;
 
   const scheduleCopyReset = (
-    slot: "wa" | "single" | "rowPill",
+    slot: "wa" | "single" | "rowPill" | "statusSaved",
     reset: () => void,
     delayMs: number
   ) => {
@@ -194,6 +204,7 @@ export function BugSheetsDashboard() {
       if (timers.wa !== null) window.clearTimeout(timers.wa);
       if (timers.single !== null) window.clearTimeout(timers.single);
       if (timers.rowPill !== null) window.clearTimeout(timers.rowPill);
+      if (timers.statusSaved !== null) window.clearTimeout(timers.statusSaved);
       abortControllerRef.current?.abort();
     };
   }, []);
@@ -822,6 +833,86 @@ export function BugSheetsDashboard() {
     }
   };
 
+  const handleUpdateStatus = async (
+    ticket: BugTicket,
+    nextStatus: EditableBugStatus
+  ) => {
+    setUpdatingStatusRow(ticket.rowNumber);
+    setError(null);
+    try {
+      const res = await fetch("/api/bug-sheets", {
+        method: "PATCH",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sheetId: resolvedSheetId.trim() || undefined,
+          sheetTab: activeSheetTab.trim() || undefined,
+          rowNumber: ticket.rowNumber,
+          status: nextStatus,
+          expectedTimestamp: ticket.timestampRaw,
+          expectedReporter: ticket.reporter,
+        }),
+      });
+
+      if (res.status === 401) {
+        authStatusRef.current = "signed_out";
+        setAuthStatus("signed_out");
+        setUserEmail(null);
+        setTickets([]);
+        setServerSheetUrl(null);
+        setLastSynced(null);
+        lastSyncedAtRef.current = 0;
+        setError("Session expired. Sign in with Google again.");
+        return;
+      }
+
+      if (!res.ok) {
+        let apiErr = "";
+        try {
+          const j = (await res.json()) as { error?: string };
+          apiErr = typeof j?.error === "string" ? j.error : "";
+        } catch {
+          // ignore
+        }
+        if (res.status === 409) {
+          void fetchSheetData({
+            sid: resolvedSheetId,
+            tab: activeSheetTab,
+            silent: true,
+          });
+        }
+        setError(apiErr || `Failed to update status (HTTP ${res.status}).`);
+        return;
+      }
+
+      const nextRaw = statusToSheetCellValue(nextStatus);
+      setTickets((prev) =>
+        prev.map((t) =>
+          t.rowNumber === ticket.rowNumber
+            ? {
+                ...t,
+                status: nextStatus,
+                rawStatus: nextRaw,
+                isOpen: isOpenStatus(nextStatus),
+              }
+            : t
+        )
+      );
+      setStatusSavedNotice(`Saved #${ticket.rowNumber}: ${nextStatus}`);
+      scheduleCopyReset(
+        "statusSaved",
+        () => setStatusSavedNotice(null),
+        2500
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to update ticket status."
+      );
+    } finally {
+      setUpdatingStatusRow(null);
+    }
+  };
+
   const resetAllFilters = () => {
     setPeriod("last3");
     setExpandedYear(null);
@@ -952,7 +1043,7 @@ export function BugSheetsDashboard() {
             </div>
 
             <p className="mt-4 text-sm leading-relaxed text-bs-ink-secondary">
-              Read-only triage view connected to your Google account. Your
+              Private triage view connected to your Google account. Your
               session stays active for 24 hours across page refreshes.
             </p>
 
@@ -984,7 +1075,7 @@ export function BugSheetsDashboard() {
                 <span className="hidden truncate font-mono text-xs text-bs-ink-muted sm:inline">
                   {lastSynced
                     ? `Synced ${lastSynced} (${tickets.length} rows, auto 2m)`
-                    : userEmail || "Read-only"}
+                    : userEmail || "Signed in"}
                 </span>
               </div>
 
@@ -1135,6 +1226,12 @@ export function BugSheetsDashboard() {
                   {todayNewCount > 0 && (
                     <span className="inline-flex items-center rounded-full border border-bs-success-border bg-bs-success-bg px-2 py-0.5 text-xs font-medium text-bs-success-ink tabular-nums">
                       {todayNewCount} new today
+                    </span>
+                  )}
+                  {statusSavedNotice && (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-bs-success-border bg-bs-success-bg px-2 py-0.5 text-xs font-medium text-bs-success-ink">
+                      <Check className="size-3" />
+                      <span>{statusSavedNotice}</span>
                     </span>
                   )}
                   {visibleTickets.length < filteredTickets.length && (
@@ -1352,6 +1449,8 @@ export function BugSheetsDashboard() {
                   onCopyRowId={(n) => void handleCopyRowId(n)}
                   copiedSingleRow={copiedSingleRow}
                   onCopySingleWa={(t) => void handleCopySingleWa(t)}
+                  updatingStatusRow={updatingStatusRow}
+                  onUpdateStatus={(t, st) => void handleUpdateStatus(t, st)}
                   sheetUrl={sheetUrl}
                   onCloseMobile={() => setMobileDetailOpen(false)}
                 />
@@ -1423,6 +1522,8 @@ export function BugSheetsDashboard() {
                   onCopyRowId={(n) => void handleCopyRowId(n)}
                   copiedSingleRow={copiedSingleRow}
                   onCopySingleWa={(t) => void handleCopySingleWa(t)}
+                  updatingStatusRow={updatingStatusRow}
+                  onUpdateStatus={(t, st) => void handleUpdateStatus(t, st)}
                   sheetUrl={sheetUrl}
                   onCloseMobile={() => setMobileDetailOpen(false)}
                 />

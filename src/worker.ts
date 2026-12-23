@@ -1,4 +1,8 @@
-import { extractSpreadsheetId } from "./lib/bug-sheets";
+import {
+  extractSpreadsheetId,
+  isEditableBugStatus,
+  statusToSheetCellValue,
+} from "./lib/bug-sheets";
 
 export interface AssetsBinding {
   fetch: (request: Request | string) => Promise<Response>;
@@ -33,7 +37,7 @@ export const STATE_COOKIE = "bug_sheets_oauth_state";
 const SESSION_TTL_SECONDS = 24 * 60 * 60;
 const STATE_TTL_SECONDS = 10 * 60;
 const OAUTH_SCOPE =
-  "https://www.googleapis.com/auth/spreadsheets.readonly https://www.googleapis.com/auth/userinfo.email";
+  "https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/userinfo.email";
 
 function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   const buf = new ArrayBuffer(bytes.byteLength);
@@ -438,8 +442,10 @@ async function handleAuthLogout(
   isSecure: boolean,
   fetchImpl: typeof fetch
 ): Promise<Response> {
-  if (request.method !== "POST") {
-    return jsonResponse({ error: "Method not allowed." }, 405, { Allow: "POST" });
+  if (request.method !== "POST" && request.method !== "PATCH") {
+    return jsonResponse({ error: "Method not allowed." }, 405, {
+      Allow: "POST, PATCH",
+    });
   }
   if (!hasValidOrigin(request, url)) {
     return jsonResponse({ error: "Forbidden origin." }, 403);
@@ -543,8 +549,10 @@ export async function handleBugSheetsApi(
     secure: isSecure,
   });
 
-  if (request.method !== "POST") {
-    return jsonResponse({ error: "Method not allowed." }, 405, { Allow: "POST" });
+  if (request.method !== "POST" && request.method !== "PATCH") {
+    return jsonResponse({ error: "Method not allowed." }, 405, {
+      Allow: "POST, PATCH",
+    });
   }
   if (!hasValidOrigin(request, url)) {
     return jsonResponse({ error: "Forbidden origin." }, 403);
@@ -650,27 +658,63 @@ export async function handleBugSheetsApi(
   }
 
   const escapedTab = sheetTab.replace(/'/g, "''");
-  const range = encodeURIComponent(`'${escapedTab}'!A:O`);
-  const sheetsUrl = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(sheetId)}/values/${range}?majorDimension=ROWS`;
 
-  let sheetsRes = await fetchImpl(sheetsUrl, {
-    headers: { Authorization: `Bearer ${activeSession.accessToken}` },
-  });
+  const buildUpdatedCookies = async (): Promise<string[] | undefined> => {
+    if (!didRefresh) return undefined;
+    const remainingSec = Math.max(
+      1,
+      Math.floor((activeSession.sessionExpiresAt - Date.now()) / 1000)
+    );
+    const updatedToken = await encryptCookiePayload(
+      activeSession,
+      sessionSecret
+    );
+    return [
+      buildCookie(SESSION_COOKIE, updatedToken, {
+        maxAge: remainingSec,
+        path: "/",
+        secure: isSecure,
+      }),
+    ];
+  };
 
-  if (sheetsRes.status === 401 && !didRefresh && activeSession.refreshToken) {
-    const refreshed = await refreshAccessToken(activeSession, env, fetchImpl);
-    if (refreshed) {
-      activeSession = refreshed;
-      didRefresh = true;
-      sheetsRes = await fetchImpl(sheetsUrl, {
-        headers: { Authorization: `Bearer ${activeSession.accessToken}` },
-      });
+  const fetchSheetsWithRefresh = async (
+    targetUrl: string,
+    init?: RequestInit
+  ): Promise<Response> => {
+    const buildHeaders = (token: string) => {
+      const hdrs = new Headers(init?.headers);
+      hdrs.set("Authorization", `Bearer ${token}`);
+      return hdrs;
+    };
+    let res = await fetchImpl(targetUrl, {
+      ...init,
+      headers: buildHeaders(activeSession.accessToken),
+    });
+    if (res.status === 401 && !didRefresh && activeSession.refreshToken) {
+      const refreshed = await refreshAccessToken(
+        activeSession,
+        env,
+        fetchImpl
+      );
+      if (refreshed) {
+        activeSession = refreshed;
+        didRefresh = true;
+        res = await fetchImpl(targetUrl, {
+          ...init,
+          headers: buildHeaders(activeSession.accessToken),
+        });
+      }
     }
-  }
+    return res;
+  };
 
-  if (!sheetsRes.ok) {
-    const detail = await readSafeErrorMessage(sheetsRes);
-    if (sheetsRes.status === 401) {
+  const mapSheetsErrorResponse = async (
+    res: Response,
+    writeMode: boolean
+  ): Promise<Response> => {
+    const detail = await readSafeErrorMessage(res);
+    if (res.status === 401) {
       return jsonResponse(
         { error: `Google session expired. Sign in with Google again.${detail}` },
         401,
@@ -678,42 +722,133 @@ export async function handleBugSheetsApi(
         [clearSessionCookie]
       );
     }
-    if (sheetsRes.status === 403) {
+    if (res.status === 403) {
+      const msg = writeMode
+        ? `Write permission denied (403). Sign out and sign in again to grant edit scope, and verify your Google account has Editor access to this sheet.${detail}`
+        : `Access denied (403). Confirm your Google account has view access to this sheet and Google Sheets API is enabled.${detail}`;
       return jsonResponse(
-        {
-          error: `Access denied (403). Confirm your Google account has view access to this sheet and Google Sheets API is enabled.${detail}`,
-        },
-        403
+        { error: msg },
+        403,
+        undefined,
+        await buildUpdatedCookies()
       );
     }
-    if (sheetsRes.status === 404) {
+    if (res.status === 404) {
       return jsonResponse(
         {
           error: `Spreadsheet or tab not found (404). Check BUG_SHEET_ID and tab name.${detail}`,
         },
-        404
+        404,
+        undefined,
+        await buildUpdatedCookies()
       );
     }
     return jsonResponse(
-      { error: `Google Sheets API error ${sheetsRes.status}${detail}` },
-      502
+      { error: `Google Sheets API error ${res.status}${detail}` },
+      502,
+      undefined,
+      await buildUpdatedCookies()
+    );
+  };
+
+  if (request.method === "PATCH") {
+    const rowNumber = body.rowNumber;
+    if (
+      typeof rowNumber !== "number" ||
+      !Number.isSafeInteger(rowNumber) ||
+      rowNumber < 2 ||
+      rowNumber > 100000
+    ) {
+      return jsonResponse(
+        { error: "Invalid row number." },
+        400,
+        undefined,
+        await buildUpdatedCookies()
+      );
+    }
+
+    const nextStatus = body.status;
+    if (typeof nextStatus !== "string" || !isEditableBugStatus(nextStatus)) {
+      return jsonResponse(
+        { error: "Invalid status value." },
+        400,
+        undefined,
+        await buildUpdatedCookies()
+      );
+    }
+
+    const expectedTimestamp = body.expectedTimestamp;
+    const expectedReporter = body.expectedReporter;
+    if (
+      typeof expectedTimestamp !== "string" ||
+      typeof expectedReporter !== "string"
+    ) {
+      return jsonResponse(
+        { error: "Missing row verification fields." },
+        400,
+        undefined,
+        await buildUpdatedCookies()
+      );
+    }
+
+    const verifyRange = encodeURIComponent(
+      `'${escapedTab}'!A${rowNumber}:B${rowNumber}`
+    );
+    const verifyUrl = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(sheetId)}/values/${verifyRange}?majorDimension=ROWS`;
+    const verifyRes = await fetchSheetsWithRefresh(verifyUrl);
+    if (!verifyRes.ok) {
+      return mapSheetsErrorResponse(verifyRes, true);
+    }
+
+    const verifyData = (await verifyRes.json()) as { values?: string[][] };
+    const verifyRow = verifyData.values?.[0] ?? [];
+    const actualTs = (verifyRow[0] ?? "").toString().trim();
+    const actualReporter = (verifyRow[1] ?? "").toString().trim();
+    if (
+      actualTs !== expectedTimestamp.trim() ||
+      actualReporter !== expectedReporter.trim()
+    ) {
+      return jsonResponse(
+        {
+          error: `Row #${rowNumber} changed in Google Sheets. Reloading sheet to avoid overwriting the wrong ticket.`,
+        },
+        409,
+        undefined,
+        await buildUpdatedCookies()
+      );
+    }
+
+    const cellValue = statusToSheetCellValue(nextStatus);
+    const writeRange = encodeURIComponent(`'${escapedTab}'!J${rowNumber}`);
+    const writeUrl = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(sheetId)}/values/${writeRange}?valueInputOption=RAW`;
+    const writeRes = await fetchSheetsWithRefresh(writeUrl, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ values: [[cellValue]] }),
+    });
+    if (!writeRes.ok) {
+      return mapSheetsErrorResponse(writeRes, true);
+    }
+
+    return jsonResponse(
+      {
+        ok: true,
+        rowNumber,
+        status: nextStatus,
+        rawStatus: cellValue,
+      },
+      200,
+      undefined,
+      await buildUpdatedCookies()
     );
   }
 
-  let updatedCookies: string[] | undefined;
-  if (didRefresh) {
-    const remainingSec = Math.max(
-      1,
-      Math.floor((activeSession.sessionExpiresAt - Date.now()) / 1000)
-    );
-    const updatedToken = await encryptCookiePayload(activeSession, sessionSecret);
-    updatedCookies = [
-      buildCookie(SESSION_COOKIE, updatedToken, {
-        maxAge: remainingSec,
-        path: "/",
-        secure: isSecure,
-      }),
-    ];
+  const range = encodeURIComponent(`'${escapedTab}'!A:O`);
+  const sheetsUrl = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(sheetId)}/values/${range}?majorDimension=ROWS`;
+
+  const sheetsRes = await fetchSheetsWithRefresh(sheetsUrl);
+  if (!sheetsRes.ok) {
+    return mapSheetsErrorResponse(sheetsRes, false);
   }
 
   const data = (await sheetsRes.json()) as { values?: string[][] };
@@ -727,7 +862,7 @@ export async function handleBugSheetsApi(
     },
     200,
     undefined,
-    updatedCookies
+    await buildUpdatedCookies()
   );
 }
 

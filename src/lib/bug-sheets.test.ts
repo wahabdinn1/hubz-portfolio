@@ -7,6 +7,7 @@ import {
   extractTicketHeadline,
   formatForWhatsApp,
   formatLocalDateIso,
+  isEditableBugStatus,
   isOpenStatus,
   isTicketNewToday,
   normalizeMarket,
@@ -15,6 +16,7 @@ import {
   parseSheetDate,
   parseSheetValues,
   statusMatches,
+  statusToSheetCellValue,
   tokenizeRichText,
 } from "./bug-sheets";
 
@@ -251,4 +253,16 @@ test("formatLocalDateIso and isTicketNewToday match only today's local date", ()
   assert.equal(isTicketNewToday("2026-12-22", "2026-12-23"), false);
   assert.equal(isTicketNewToday("2026-12-24", "2026-12-23"), false);
   assert.equal(isTicketNewToday("", "2026-12-23"), false);
+});
+
+test("isEditableBugStatus and statusToSheetCellValue validate allowlisted statuses and map Empty to blank cell", () => {
+  assert.equal(isEditableBugStatus("Done"), true);
+  assert.equal(isEditableBugStatus("Empty"), true);
+  assert.equal(isEditableBugStatus("In - Progress"), true);
+  assert.equal(isEditableBugStatus("Other"), false);
+  assert.equal(isEditableBugStatus("=SUM(A1)"), false);
+
+  assert.equal(statusToSheetCellValue("Empty"), "");
+  assert.equal(statusToSheetCellValue("To-Do"), "To-Do");
+  assert.equal(statusToSheetCellValue("Done"), "Done");
 });

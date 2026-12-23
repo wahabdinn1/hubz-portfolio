@@ -92,6 +92,9 @@ test("GET /api/auth/login sets HttpOnly PKCE state cookie and redirects to Googl
   assert.equal(location.origin, "https://accounts.google.com");
   assert.equal(location.searchParams.get("access_type"), "offline");
   assert.equal(location.searchParams.get("code_challenge_method"), "S256");
+  const scope = location.searchParams.get("scope") ?? "";
+  assert.ok(scope.includes("https://www.googleapis.com/auth/spreadsheets"));
+  assert.ok(!scope.includes("spreadsheets.readonly"));
   assert.ok(location.searchParams.get("state"));
   assert.equal(
     location.searchParams.get("redirect_uri"),
@@ -270,7 +273,7 @@ test("POST /api/bug-sheets rejects non-POST, cross-origin, missing/tampered cook
     makeEnv()
   );
   assert.equal(getRes.status, 405);
-  assert.equal(getRes.headers.get("Allow"), "POST");
+  assert.equal(getRes.headers.get("Allow"), "POST, PATCH");
 
   const originRes = await handleWorkerRequest(
     makeApiRequest("POST", {
@@ -527,4 +530,233 @@ test("POST /api/auth/logout revokes token and clears session cookie", async () =
   );
   assert.ok(cleared);
   assert.ok(cleared.includes("Max-Age=0"));
+});
+
+test("PATCH /api/bug-sheets verifies row A:B identity and writes Column J with RAW input option", async () => {
+  const cookie = await makeSessionCookieHeader();
+  const requests: { url: string; method: string; body?: string }[] = [];
+
+  const mockFetch: typeof fetch = async (input, init) => {
+    const url =
+      typeof input === "string"
+        ? input
+        : input instanceof Request
+          ? input.url
+          : input.toString();
+    const method = init?.method ?? "GET";
+    requests.push({
+      url,
+      method,
+      body: typeof init?.body === "string" ? init.body : undefined,
+    });
+    if (method === "GET") {
+      return new Response(
+        JSON.stringify({ values: [["21/12/2026 08:56:00", "u@example.com"]] }),
+        { status: 200 }
+      );
+    }
+    return new Response(JSON.stringify({ updatedRange: "'Bugs Management'!J12" }), {
+      status: 200,
+    });
+  };
+
+  const res = await handleWorkerRequest(
+    makeApiRequest("PATCH", {
+      cookie,
+      body: JSON.stringify({
+        rowNumber: 12,
+        status: "Done",
+        expectedTimestamp: "21/12/2026 08:56:00",
+        expectedReporter: "u@example.com",
+      }),
+    }),
+    makeEnv(),
+    mockFetch
+  );
+  assert.equal(res.status, 200);
+  const json = (await res.json()) as {
+    ok: boolean;
+    rowNumber: number;
+    status: string;
+    rawStatus: string;
+  };
+  assert.deepEqual(json, {
+    ok: true,
+    rowNumber: 12,
+    status: "Done",
+    rawStatus: "Done",
+  });
+  assert.equal(requests.length, 2);
+  assert.ok(requests[0].url.includes(encodeURIComponent("'Bugs Management'!A12:B12")));
+  assert.equal(requests[1].method, "PUT");
+  assert.ok(requests[1].url.includes(encodeURIComponent("'Bugs Management'!J12")));
+  assert.ok(requests[1].url.includes("valueInputOption=RAW"));
+  assert.equal(requests[1].body, JSON.stringify({ values: [["Done"]] }));
+
+  const emptyRes = await handleWorkerRequest(
+    makeApiRequest("PATCH", {
+      cookie,
+      body: JSON.stringify({
+        rowNumber: 12,
+        status: "Empty",
+        expectedTimestamp: "21/12/2026 08:56:00",
+        expectedReporter: "u@example.com",
+      }),
+    }),
+    makeEnv(),
+    mockFetch
+  );
+  assert.equal(emptyRes.status, 200);
+  assert.equal(requests[3].body, JSON.stringify({ values: [[""]] }));
+});
+
+test("PATCH /api/bug-sheets returns 409 Conflict when row shifted and never sends PUT", async () => {
+  const cookie = await makeSessionCookieHeader();
+  const methods: string[] = [];
+
+  const mockFetch: typeof fetch = async (_input, init) => {
+    methods.push(init?.method ?? "GET");
+    return new Response(
+      JSON.stringify({ values: [["22/12/2026 09:00:00", "other@example.com"]] }),
+      { status: 200 }
+    );
+  };
+
+  const res = await handleWorkerRequest(
+    makeApiRequest("PATCH", {
+      cookie,
+      body: JSON.stringify({
+        rowNumber: 12,
+        status: "To-Do",
+        expectedTimestamp: "21/12/2026 08:56:00",
+        expectedReporter: "u@example.com",
+      }),
+    }),
+    makeEnv(),
+    mockFetch
+  );
+  assert.equal(res.status, 409);
+  assert.deepEqual(methods, ["GET"]);
+});
+
+test("PATCH /api/bug-sheets validates rowNumber, status allowlist, verification fields, auth, and surfaces 403/401 refresh", async () => {
+  const validCookie = await makeSessionCookieHeader();
+
+  for (const badBody of [
+    { rowNumber: 1, status: "Done", expectedTimestamp: "", expectedReporter: "" },
+    { rowNumber: 0, status: "Done", expectedTimestamp: "", expectedReporter: "" },
+    { rowNumber: 12, status: "=CMD()", expectedTimestamp: "", expectedReporter: "" },
+    { rowNumber: 12, status: "Other", expectedTimestamp: "", expectedReporter: "" },
+    { rowNumber: 12, status: "Done" },
+  ]) {
+    const res = await handleWorkerRequest(
+      makeApiRequest("PATCH", {
+        cookie: validCookie,
+        body: JSON.stringify(badBody),
+      }),
+      makeEnv()
+    );
+    assert.equal(res.status, 400);
+  }
+
+  const noCookieRes = await handleWorkerRequest(
+    makeApiRequest("PATCH", {
+      body: JSON.stringify({
+        rowNumber: 12,
+        status: "Done",
+        expectedTimestamp: "",
+        expectedReporter: "",
+      }),
+    }),
+    makeEnv()
+  );
+  assert.equal(noCookieRes.status, 401);
+
+  const crossOriginRes = await handleWorkerRequest(
+    makeApiRequest("PATCH", {
+      cookie: validCookie,
+      origin: "https://evil.example.com",
+      body: JSON.stringify({
+        rowNumber: 12,
+        status: "Done",
+        expectedTimestamp: "",
+        expectedReporter: "",
+      }),
+    }),
+    makeEnv()
+  );
+  assert.equal(crossOriginRes.status, 403);
+
+  const mock403Fetch: typeof fetch = async () =>
+    new Response(JSON.stringify({ error: { message: "Insufficient Permission" } }), {
+      status: 403,
+    });
+  const forbiddenRes = await handleWorkerRequest(
+    makeApiRequest("PATCH", {
+      cookie: validCookie,
+      body: JSON.stringify({
+        rowNumber: 12,
+        status: "Done",
+        expectedTimestamp: "",
+        expectedReporter: "",
+      }),
+    }),
+    makeEnv(),
+    mock403Fetch
+  );
+  assert.equal(forbiddenRes.status, 403);
+  const forbiddenJson = (await forbiddenRes.json()) as { error: string };
+  assert.ok(forbiddenJson.error.includes("Sign out and sign in again"));
+
+  const expiredAccessCookie = await makeSessionCookieHeader({
+    accessToken: "stale-access-token",
+    accessExpiresAt: Date.now() - 5000,
+    refreshToken: "refresh-tok",
+  });
+  const refreshFetch: typeof fetch = async (input, init) => {
+    const url =
+      typeof input === "string"
+        ? input
+        : input instanceof Request
+          ? input.url
+          : input.toString();
+    if (url.includes("oauth2.googleapis.com/token")) {
+      return new Response(
+        JSON.stringify({ access_token: "fresh-write-token", expires_in: 3600 }),
+        { status: 200 }
+      );
+    }
+    assert.equal(
+      new Headers(init?.headers).get("Authorization"),
+      "Bearer fresh-write-token"
+    );
+    if ((init?.method ?? "GET") === "GET") {
+      return new Response(
+        JSON.stringify({ values: [["21/12/2026 08:56:00", "u@example.com"]] }),
+        { status: 200 }
+      );
+    }
+    return new Response(JSON.stringify({ updatedRange: "'Bugs Management'!J12" }), {
+      status: 200,
+    });
+  };
+
+  const refreshedRes = await handleWorkerRequest(
+    makeApiRequest("PATCH", {
+      cookie: expiredAccessCookie,
+      body: JSON.stringify({
+        rowNumber: 12,
+        status: "In - Progress",
+        expectedTimestamp: "21/12/2026 08:56:00",
+        expectedReporter: "u@example.com",
+      }),
+    }),
+    makeEnv(),
+    refreshFetch
+  );
+  assert.equal(refreshedRes.status, 200);
+  const rotated = getSetCookies(refreshedRes).find((c) =>
+    c.startsWith(`${SESSION_COOKIE}=`)
+  );
+  assert.ok(rotated);
 });
