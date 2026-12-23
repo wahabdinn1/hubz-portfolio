@@ -11,7 +11,7 @@ Personal portfolio and public API legal portal for **Wahabdin Sangadji**, publis
 - **Framework:** Next.js 16 (App Router, `output: "export"` static frontend) + Cloudflare Worker (`src/worker.ts`) + React 19 + TypeScript
 - **Styling & UI:** Tailwind CSS v4, custom Neobrutalism components (`cva`, `cn`), `lucide-react`, custom GitHub SVG icon
 - **Typography:** `Archivo` (variable display & body) and `JetBrains Mono` (OAuth scope codes & ticket IDs)
-- **Accessibility & polish:** `prefers-reduced-motion` support, pause/play control and hover/focus pause on the marquee, explicit `:focus-visible` and `:active` states, single-row desktop footer, responsive mobile cards for platform specs
+- **Accessibility & polish:** `prefers-reduced-motion` support, hover/focus pause on the marquee, explicit `:focus-visible` and `:active` states, single-row desktop footer, responsive mobile cards for platform specs
 
 ## Routes & Client i18n
 

@@ -101,6 +101,20 @@ test("static export generates unified routes, /works, OAuth relay, public files,
     /<meta[^>]*name="robots"[^>]*content="noindex, nofollow"/,
     "bug-sheets.html must keep noindex, nofollow"
   );
+
+  const faviconPath = path.join(OUT_DIR, "favicon.ico");
+  const svgIconPath = path.join(OUT_DIR, "icon.svg");
+  assert.ok(fs.existsSync(faviconPath), "Missing exported out/favicon.ico");
+  assert.ok(fs.existsSync(svgIconPath), "Missing exported out/icon.svg");
+  assert.notEqual(
+    fs.statSync(faviconPath).size,
+    15086,
+    "favicon.ico must replace the default 15086-byte Next.js starter icon"
+  );
+  assert.ok(
+    fs.readFileSync(svgIconPath, "utf8").includes("#ffd23f"),
+    "icon.svg must render the Neobrutalism yellow WS mark"
+  );
   assert.ok(
     !bugSheetsHtml.includes("Sheet settings") &&
       !bugSheetsHtml.includes("Bugs Management"),
@@ -125,7 +139,8 @@ test("static export generates unified routes, /works, OAuth relay, public files,
     "utf8"
   );
   assert.ok(
-    headerSource.includes("min-w-0 truncate") && headerSource.includes("text-base sm:text-xl"),
-    "SiteHeader wordmark must shrink/truncate cleanly at 320px viewports"
+    headerSource.includes("aria-label={SITE_META.name}") &&
+      headerSource.includes("rounded-base border-3 border-border bg-secondary-background shadow-shadow"),
+    "SiteHeader must render the compact floating WS Neobrutalism bar"
   );
 });
