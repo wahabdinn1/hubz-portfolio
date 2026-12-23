@@ -31,6 +31,8 @@ import {
   STATUS_ORDER,
   extractSpreadsheetId,
   formatForWhatsApp,
+  formatLocalDateIso,
+  isTicketNewToday,
   parseSheetValues,
   statusMatches,
   type BugModule,
@@ -127,6 +129,9 @@ export function BugSheetsDashboard() {
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [lastSynced, setLastSynced] = React.useState<string | null>(null);
+  const [todayIso, setTodayIso] = React.useState<string>(() =>
+    formatLocalDateIso()
+  );
 
   const [period, setPeriod] = React.useState<string>("last3");
   const [expandedYear, setExpandedYear] = React.useState<string | null>(null);
@@ -295,6 +300,7 @@ export function BugSheetsDashboard() {
         }
         setError(null);
         lastSyncedAtRef.current = Date.now();
+        setTodayIso(formatLocalDateIso());
         setLastSynced(
           new Date().toLocaleTimeString([], {
             hour: "2-digit",
@@ -381,6 +387,7 @@ export function BugSheetsDashboard() {
   React.useEffect(() => {
     if (authStatus !== "signed_in") return;
     const intervalId = window.setInterval(() => {
+      setTodayIso(formatLocalDateIso());
       if (document.visibilityState === "visible" && !loadingRef.current) {
         void fetchSheetData({
           sid: resolvedSheetId,
@@ -391,7 +398,9 @@ export function BugSheetsDashboard() {
     }, AUTO_REFRESH_MS);
 
     const onVisibilityChange = () => {
-      if (document.visibilityState !== "visible" || loadingRef.current) return;
+      if (document.visibilityState !== "visible") return;
+      setTodayIso(formatLocalDateIso());
+      if (loadingRef.current) return;
       if (Date.now() - lastSyncedAtRef.current >= VISIBILITY_REFRESH_MIN_AGE_MS) {
         void fetchSheetData({
           sid: resolvedSheetId,
@@ -602,6 +611,13 @@ export function BugSheetsDashboard() {
   const visibleTickets = React.useMemo(
     () => filteredTickets.slice(0, renderLimit),
     [filteredTickets, renderLimit]
+  );
+
+  const todayNewCount = React.useMemo(
+    () =>
+      filteredTickets.filter((t) => isTicketNewToday(t.dateIso, todayIso))
+        .length,
+    [filteredTickets, todayIso]
   );
 
   const groupedSections = React.useMemo(() => {
@@ -1116,6 +1132,11 @@ export function BugSheetsDashboard() {
                     {filteredTickets.length}{" "}
                     {filteredTickets.length === 1 ? "ticket" : "tickets"}
                   </span>
+                  {todayNewCount > 0 && (
+                    <span className="inline-flex items-center rounded-full border border-bs-success-border bg-bs-success-bg px-2 py-0.5 text-xs font-medium text-bs-success-ink tabular-nums">
+                      {todayNewCount} new today
+                    </span>
+                  )}
                   {visibleTickets.length < filteredTickets.length && (
                     <span className="text-bs-ink-muted">
                       (showing {visibleTickets.length})
@@ -1214,6 +1235,10 @@ export function BugSheetsDashboard() {
                           const isSelected =
                             effectiveSelectedTicket?.rowNumber === t.rowNumber;
                           const dotClass = STATUS_STYLE[t.status].dot;
+                          const isNewToday = isTicketNewToday(
+                            t.dateIso,
+                            todayIso
+                          );
 
                           return (
                             <button
@@ -1240,6 +1265,11 @@ export function BugSheetsDashboard() {
                                 <span className="shrink-0 font-mono text-xs font-medium text-bs-ink-muted">
                                   #{t.rowNumber}
                                 </span>
+                                {isNewToday && (
+                                  <span className="shrink-0 rounded-full border border-bs-success-border bg-bs-success-bg px-2 py-0 text-xs font-semibold text-bs-success-ink">
+                                    New
+                                  </span>
+                                )}
                                 <span className="min-w-0 truncate text-sm font-medium text-bs-ink">
                                   {t.headline}
                                 </span>
@@ -1311,6 +1341,7 @@ export function BugSheetsDashboard() {
               {effectiveSelectedTicket ? (
                 <BugSheetsDetailPane
                   ticket={effectiveSelectedTicket}
+                  todayIso={todayIso}
                   isMobileDrawer={false}
                   selectedIndex={selectedIndex}
                   totalCount={orderedVisibleTickets.length}
@@ -1381,6 +1412,7 @@ export function BugSheetsDashboard() {
                 </div>
                 <BugSheetsDetailPane
                   ticket={effectiveSelectedTicket}
+                  todayIso={todayIso}
                   isMobileDrawer
                   selectedIndex={selectedIndex}
                   totalCount={orderedVisibleTickets.length}

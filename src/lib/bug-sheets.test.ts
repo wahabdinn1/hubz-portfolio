@@ -6,7 +6,9 @@ import {
   extractSpreadsheetId,
   extractTicketHeadline,
   formatForWhatsApp,
+  formatLocalDateIso,
   isOpenStatus,
+  isTicketNewToday,
   normalizeMarket,
   normalizeRequestType,
   normalizeStatus,
@@ -232,4 +234,13 @@ test("tokenizeRichText extracts emails, URLs, ticket refs, and handles safely", 
   assert.deepEqual(handles, ["@samplecreator"]);
 
   assert.ok(!tokens.some((t) => t.type === "url" && t.href.startsWith("javascript:")));
+});
+
+test("formatLocalDateIso and isTicketNewToday match only today's local date", () => {
+  assert.equal(formatLocalDateIso(new Date(2026, 11, 23, 23, 59, 59)), "2026-12-23");
+  assert.equal(formatLocalDateIso(new Date(2026, 0, 5, 0, 1, 0)), "2026-01-05");
+  assert.equal(isTicketNewToday("2026-12-23", "2026-12-23"), true);
+  assert.equal(isTicketNewToday("2026-12-22", "2026-12-23"), false);
+  assert.equal(isTicketNewToday("2026-12-24", "2026-12-23"), false);
+  assert.equal(isTicketNewToday("", "2026-12-23"), false);
 });

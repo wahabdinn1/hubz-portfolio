@@ -11,6 +11,7 @@ import {
 import { STATUS_STYLE } from "@/components/bug-sheets-filters";
 import {
   collapseBlankLines,
+  isTicketNewToday,
   tokenizeRichText,
   type BugTicket,
 } from "@/lib/bug-sheets";
@@ -18,6 +19,7 @@ import { cn } from "@/lib/utils";
 
 interface BugSheetsDetailPaneProps {
   ticket: BugTicket;
+  todayIso: string;
   isMobileDrawer: boolean;
   selectedIndex: number;
   totalCount: number;
@@ -154,6 +156,7 @@ function RichText({
 
 export function BugSheetsDetailPane({
   ticket,
+  todayIso,
   isMobileDrawer,
   selectedIndex,
   totalCount,
@@ -215,6 +218,7 @@ export function BugSheetsDetailPane({
   };
 
   const style = STATUS_STYLE[ticket.status];
+  const isNewToday = isTicketNewToday(ticket.dateIso, todayIso);
   const detailItems: {
     label: string;
     value: string;
@@ -318,6 +322,11 @@ export function BugSheetsDetailPane({
           <span className={cn("size-1.5 rounded-full", style.dot)} />
           {ticket.status}
         </span>
+        {isNewToday && (
+          <span className="inline-flex items-center rounded-full border border-bs-success-border bg-bs-success-bg px-2.5 py-0.5 text-xs font-medium text-bs-success-ink">
+            New
+          </span>
+        )}
         <span className="inline-flex items-center rounded-full border border-bs-border bg-bs-canvas px-2.5 py-0.5 text-xs font-medium text-bs-ink">
           {ticket.market}
         </span>

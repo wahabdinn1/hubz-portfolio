@@ -169,6 +169,20 @@ export function parseSheetDate(raw: string): {
   return { dateIso: "", monthKey: "", dateMs: 0 };
 }
 
+export function formatLocalDateIso(date: Date = new Date()): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+export function isTicketNewToday(
+  dateIso: string,
+  todayIso: string = formatLocalDateIso()
+): boolean {
+  return Boolean(dateIso) && dateIso === todayIso;
+}
+
 export function normalizeStatus(raw: string): BugStatus {
   const s = raw.trim();
   if (!s) return "Empty";
