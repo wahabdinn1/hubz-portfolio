@@ -159,6 +159,135 @@ function RichText({
   );
 }
 
+function StatusDropdown({
+  ticket,
+  isUpdating,
+  onSelect,
+}: {
+  ticket: BugTicket;
+  isUpdating: boolean;
+  onSelect: (nextStatus: EditableBugStatus) => void;
+}) {
+  const [open, setOpen] = React.useState(false);
+  const containerRef = React.useRef<HTMLDivElement>(null);
+
+  React.useEffect(() => {
+    if (!open) return;
+
+    const handlePointerDown = (event: MouseEvent) => {
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(event.target as Node)
+      ) {
+        setOpen(false);
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        setOpen(false);
+      }
+    };
+
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [open]);
+
+  const style = STATUS_STYLE[ticket.status];
+  const isOpenMenu = open && !isUpdating;
+
+  return (
+    <div ref={containerRef} className="relative inline-flex">
+      <button
+        type="button"
+        aria-label="Update ticket status (Column J)"
+        aria-haspopup="listbox"
+        aria-expanded={isOpenMenu}
+        disabled={isUpdating}
+        onClick={() => setOpen((prev) => !prev)}
+        className={cn(
+          "inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-bs-accent disabled:cursor-not-allowed disabled:opacity-70",
+          style.pill
+        )}
+      >
+        {isUpdating ? (
+          <RefreshCw
+            className="size-3 shrink-0 animate-spin"
+            aria-hidden="true"
+          />
+        ) : (
+          <span
+            className={cn("size-1.5 shrink-0 rounded-full", style.dot)}
+            aria-hidden="true"
+          />
+        )}
+        <span>{ticket.status}</span>
+        <ChevronDown
+          className={cn(
+            "size-3 shrink-0 opacity-75 transition-transform duration-150",
+            isOpenMenu && "rotate-180"
+          )}
+          aria-hidden="true"
+        />
+      </button>
+
+      {isOpenMenu && (
+        <div
+          role="listbox"
+          aria-label="Ticket status options"
+          className="absolute top-full left-0 z-30 mt-1.5 w-48 rounded-xl border border-bs-border bg-bs-surface p-1.5 shadow-lg"
+        >
+          {EDITABLE_STATUSES.map((st) => {
+            const isActive = ticket.status === st;
+            return (
+              <button
+                key={st}
+                type="button"
+                role="option"
+                aria-selected={isActive}
+                onClick={() => {
+                  setOpen(false);
+                  if (st !== ticket.status) {
+                    onSelect(st);
+                  }
+                }}
+                className={cn(
+                  "flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors",
+                  isActive
+                    ? "bg-bs-accent-soft font-semibold text-bs-ink"
+                    : "font-medium text-bs-ink-secondary hover:bg-bs-subtle hover:text-bs-ink"
+                )}
+              >
+                <span className="flex items-center gap-2">
+                  <span
+                    className={cn(
+                      "size-2 shrink-0 rounded-full",
+                      STATUS_STYLE[st].dot
+                    )}
+                    aria-hidden="true"
+                  />
+                  <span>{st}</span>
+                </span>
+                {isActive && (
+                  <Check
+                    className="size-3.5 shrink-0 text-bs-accent"
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function BugSheetsDetailPane({
   ticket,
   todayIso,
@@ -224,7 +353,6 @@ export function BugSheetsDetailPane({
     }
   };
 
-  const style = STATUS_STYLE[ticket.status];
   const isNewToday = isTicketNewToday(ticket.dateIso, todayIso);
   const detailItems: {
     label: string;
@@ -320,56 +448,12 @@ export function BugSheetsDetailPane({
       </h2>
 
       <div className="mt-2.5 flex flex-wrap items-center gap-2">
-        <div
-          className={cn(
-            "relative inline-flex items-center gap-1.5 rounded-full border py-0.5 pr-6 pl-2.5 text-xs font-medium transition-opacity focus-within:ring-2 focus-within:ring-bs-accent",
-            style.pill,
-            updatingStatusRow === ticket.rowNumber && "opacity-70"
-          )}
-        >
-          {updatingStatusRow === ticket.rowNumber ? (
-            <RefreshCw
-              className="size-3 shrink-0 animate-spin"
-              aria-hidden="true"
-            />
-          ) : (
-            <span
-              className={cn("size-1.5 shrink-0 rounded-full", style.dot)}
-              aria-hidden="true"
-            />
-          )}
-          <select
-            aria-label="Update ticket status (Column J)"
-            value={ticket.status}
-            disabled={updatingStatusRow === ticket.rowNumber}
-            onChange={(e) => {
-              const next = e.target.value;
-              if (next !== ticket.status) {
-                onUpdateStatus(ticket, next as EditableBugStatus);
-              }
-            }}
-            className="cursor-pointer appearance-none bg-transparent pr-1 font-medium text-current focus-visible:outline-none disabled:cursor-not-allowed"
-          >
-            {EDITABLE_STATUSES.map((st) => (
-              <option key={st} value={st} className="bg-bs-surface text-bs-ink">
-                {st}
-              </option>
-            ))}
-            {ticket.status === "Other" && (
-              <option
-                value="Other"
-                disabled
-                className="bg-bs-surface text-bs-ink-muted"
-              >
-                {ticket.rawStatus || "Other"}
-              </option>
-            )}
-          </select>
-          <ChevronDown
-            className="pointer-events-none absolute right-2 size-3 shrink-0 opacity-70"
-            aria-hidden="true"
-          />
-        </div>
+        <StatusDropdown
+          key={ticket.rowNumber}
+          ticket={ticket}
+          isUpdating={updatingStatusRow === ticket.rowNumber}
+          onSelect={(next) => onUpdateStatus(ticket, next)}
+        />
         {isNewToday && (
           <span className="inline-flex items-center rounded-full border border-bs-success-border bg-bs-success-bg px-2.5 py-0.5 text-xs font-medium text-bs-success-ink">
             New
