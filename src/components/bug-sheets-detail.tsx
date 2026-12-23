@@ -9,7 +9,11 @@ import {
   X,
 } from "lucide-react";
 import { STATUS_STYLE } from "@/components/bug-sheets-filters";
-import type { BugTicket } from "@/lib/bug-sheets";
+import {
+  collapseBlankLines,
+  tokenizeRichText,
+  type BugTicket,
+} from "@/lib/bug-sheets";
 import { cn } from "@/lib/utils";
 
 interface BugSheetsDetailPaneProps {
@@ -18,6 +22,8 @@ interface BugSheetsDetailPaneProps {
   selectedIndex: number;
   totalCount: number;
   stepSelection: (delta: number) => void;
+  allRowNumbers: Set<number>;
+  onJumpToRow: (rowNumber: number) => void;
   copiedRowPill: number | null;
   onCopyRowId: (rowNumber: number) => void;
   copiedSingleRow: number | null;
@@ -26,12 +32,134 @@ interface BugSheetsDetailPaneProps {
   onCloseMobile: () => void;
 }
 
+function RichText({
+  text,
+  allRowNumbers,
+  onJumpToRow,
+  copiedValue,
+  onCopyValue,
+}: {
+  text: string;
+  allRowNumbers: Set<number>;
+  onJumpToRow: (rowNumber: number) => void;
+  copiedValue: string | null;
+  onCopyValue: (val: string) => void;
+}) {
+  const normalized = collapseBlankLines(text);
+  const tokens = React.useMemo(() => tokenizeRichText(normalized), [normalized]);
+
+  return (
+    <>
+      {tokens.map((token, idx) => {
+        if (token.type === "text") {
+          return <React.Fragment key={idx}>{token.value}</React.Fragment>;
+        }
+        if (token.type === "email") {
+          const isCopied = copiedValue === token.value;
+          return (
+            <span
+              key={idx}
+              className="inline-flex max-w-full flex-wrap items-baseline gap-1"
+            >
+              <a
+                href={`mailto:${token.value}`}
+                className="break-all font-medium text-bs-accent underline decoration-bs-accent underline-offset-2 hover:text-bs-accent-hover"
+              >
+                {token.value}
+              </a>
+              <button
+                type="button"
+                onClick={() => onCopyValue(token.value)}
+                aria-label={`Copy email ${token.value}`}
+                title={isCopied ? "Copied email" : `Copy ${token.value}`}
+                className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded border border-bs-border bg-bs-canvas text-bs-ink-muted hover:border-bs-accent hover:text-bs-accent"
+              >
+                {isCopied ? (
+                  <Check className="size-3 text-bs-success" />
+                ) : (
+                  <Copy className="size-3" />
+                )}
+              </button>
+            </span>
+          );
+        }
+        if (token.type === "url") {
+          const isCopied = copiedValue === token.value;
+          return (
+            <span
+              key={idx}
+              className="inline-flex max-w-full flex-wrap items-baseline gap-1"
+            >
+              <a
+                href={token.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="break-all font-medium text-bs-accent underline decoration-bs-accent underline-offset-2 hover:text-bs-accent-hover"
+              >
+                {token.value}
+              </a>
+              <button
+                type="button"
+                onClick={() => onCopyValue(token.value)}
+                aria-label={`Copy link ${token.value}`}
+                title={isCopied ? "Copied link" : "Copy link"}
+                className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded border border-bs-border bg-bs-canvas text-bs-ink-muted hover:border-bs-accent hover:text-bs-accent"
+              >
+                {isCopied ? (
+                  <Check className="size-3 text-bs-success" />
+                ) : (
+                  <Copy className="size-3" />
+                )}
+              </button>
+            </span>
+          );
+        }
+        if (token.type === "ticket") {
+          if (!allRowNumbers.has(token.rowNumber)) {
+            return <React.Fragment key={idx}>{token.value}</React.Fragment>;
+          }
+          return (
+            <button
+              key={idx}
+              type="button"
+              onClick={() => onJumpToRow(token.rowNumber)}
+              title={`Open ticket ${token.value}`}
+              className="inline-flex cursor-pointer items-center rounded bg-bs-accent-soft px-1.5 py-0.5 font-mono text-xs font-semibold text-bs-accent transition-colors hover:bg-bs-accent hover:text-bs-accent-ink"
+            >
+              {token.value}
+            </button>
+          );
+        }
+        const isCopied = copiedValue === token.value;
+        return (
+          <button
+            key={idx}
+            type="button"
+            onClick={() => onCopyValue(token.value)}
+            title={isCopied ? "Copied handle" : `Copy ${token.value}`}
+            className="inline-flex cursor-pointer items-center gap-1 rounded bg-bs-subtle px-1.5 py-0.5 font-mono text-xs font-medium text-bs-ink hover:bg-bs-accent-soft hover:text-bs-accent"
+          >
+            <span>{token.value}</span>
+            {isCopied ? (
+              <Check className="size-3 text-bs-success" />
+            ) : (
+              <Copy className="size-3 text-bs-ink-muted" />
+            )}
+          </button>
+        );
+      })}
+    </>
+  );
+}
+
 export function BugSheetsDetailPane({
   ticket,
   isMobileDrawer,
   selectedIndex,
   totalCount,
   stepSelection,
+  allRowNumbers,
+  onJumpToRow,
   copiedRowPill,
   onCopyRowId,
   copiedSingleRow,
@@ -39,10 +167,60 @@ export function BugSheetsDetailPane({
   sheetUrl,
   onCloseMobile,
 }: BugSheetsDetailPaneProps) {
+  const [copiedValue, setCopiedValue] = React.useState<string | null>(null);
+  const [copiedDesc, setCopiedDesc] = React.useState(false);
+  const timersRef = React.useRef<{
+    inline: number | null;
+    desc: number | null;
+  }>({ inline: null, desc: null });
+
+  React.useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      if (timers.inline !== null) window.clearTimeout(timers.inline);
+      if (timers.desc !== null) window.clearTimeout(timers.desc);
+    };
+  }, []);
+
+  const handleCopyValue = async (val: string) => {
+    try {
+      await navigator.clipboard.writeText(val);
+      setCopiedValue(val);
+      if (timersRef.current.inline !== null) {
+        window.clearTimeout(timersRef.current.inline);
+      }
+      timersRef.current.inline = window.setTimeout(() => {
+        timersRef.current.inline = null;
+        setCopiedValue(null);
+      }, 1600);
+    } catch {
+      // Ignore clipboard rejection
+    }
+  };
+
+  const handleCopyPlainText = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(collapseBlankLines(text));
+      setCopiedDesc(true);
+      if (timersRef.current.desc !== null) {
+        window.clearTimeout(timersRef.current.desc);
+      }
+      timersRef.current.desc = window.setTimeout(() => {
+        timersRef.current.desc = null;
+        setCopiedDesc(false);
+      }, 1600);
+    } catch {
+      // Ignore clipboard rejection
+    }
+  };
+
   const style = STATUS_STYLE[ticket.status];
-  const detailItems: { label: string; value: string; mono?: boolean }[] = [
-    { label: "Reporter", value: ticket.reporter || "-", mono: true },
-  ];
+  const detailItems: {
+    label: string;
+    value: string;
+    mono?: boolean;
+    rich?: boolean;
+  }[] = [{ label: "Reporter", value: ticket.reporter || "-", mono: true, rich: Boolean(ticket.reporter) }];
   if (ticket.rawCategory) {
     detailItems.push({ label: "Sheet category", value: ticket.rawCategory });
   }
@@ -53,7 +231,12 @@ export function BugSheetsDetailPane({
     });
   }
   if (ticket.ccEmail) {
-    detailItems.push({ label: "CC email", value: ticket.ccEmail, mono: true });
+    detailItems.push({
+      label: "CC email",
+      value: ticket.ccEmail,
+      mono: true,
+      rich: true,
+    });
   }
   if (ticket.assignedTo) {
     detailItems.push({ label: "Assigned to", value: ticket.assignedTo });
@@ -149,7 +332,13 @@ export function BugSheetsDetailPane({
       </div>
 
       <div className="mt-3 max-w-[68ch] whitespace-pre-line break-words text-[15px] leading-[1.68] text-bs-ink">
-        {ticket.displayText}
+        <RichText
+          text={ticket.displayText}
+          allRowNumbers={allRowNumbers}
+          onJumpToRow={onJumpToRow}
+          copiedValue={copiedValue}
+          onCopyValue={(val) => void handleCopyValue(val)}
+        />
       </div>
 
       {ticket.remarks && (
@@ -158,7 +347,13 @@ export function BugSheetsDetailPane({
             Vendor remark
           </div>
           <p className="mt-1 whitespace-pre-line break-words text-sm leading-relaxed text-bs-warn-strong">
-            {ticket.remarks}
+            <RichText
+              text={ticket.remarks}
+              allRowNumbers={allRowNumbers}
+              onJumpToRow={onJumpToRow}
+              copiedValue={copiedValue}
+              onCopyValue={(val) => void handleCopyValue(val)}
+            />
           </p>
         </div>
       )}
@@ -200,7 +395,17 @@ export function BugSheetsDetailPane({
                   item.mono && "font-mono"
                 )}
               >
-                {item.value}
+                {item.rich ? (
+                  <RichText
+                    text={item.value}
+                    allRowNumbers={allRowNumbers}
+                    onJumpToRow={onJumpToRow}
+                    copiedValue={copiedValue}
+                    onCopyValue={(val) => void handleCopyValue(val)}
+                  />
+                ) : (
+                  item.value
+                )}
               </dd>
             </React.Fragment>
           ))}
@@ -221,6 +426,18 @@ export function BugSheetsDetailPane({
           {copiedSingleRow === ticket.rowNumber
             ? "Copied for WA"
             : "Copy this ticket for WA"}
+        </button>
+        <button
+          type="button"
+          onClick={() => void handleCopyPlainText(ticket.displayText)}
+          className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-bs-border bg-bs-surface px-3 text-xs font-medium text-bs-ink hover:bg-bs-canvas"
+        >
+          {copiedDesc ? (
+            <Check className="size-3.5 text-bs-success" />
+          ) : (
+            <Copy className="size-3.5 text-bs-ink-muted" />
+          )}
+          {copiedDesc ? "Copied text" : "Copy text"}
         </button>
         {sheetUrl && (
           <a

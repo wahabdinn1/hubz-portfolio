@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   classifyModule,
+  collapseBlankLines,
   extractSpreadsheetId,
   extractTicketHeadline,
   formatForWhatsApp,
@@ -12,6 +13,7 @@ import {
   parseSheetDate,
   parseSheetValues,
   statusMatches,
+  tokenizeRichText,
 } from "./bug-sheets";
 
 const FAKE_SHEET_ID = "FAKE_SHEET_ID_1234567890_TEST";
@@ -201,4 +203,33 @@ test("classifyModule routes core bug patterns accurately", () => {
     classifyModule("Contract Upload", "Failed to create directories when uploading MOU"),
     "Contract Upload & eContract"
   );
+});
+
+test("collapseBlankLines normalizes CRLF and collapses excessive blank lines", () => {
+  assert.equal(
+    collapseBlankLines("  Line 1\r\n\r\n\r\n\r\nLine 2\r\n  "),
+    "Line 1\n\nLine 2"
+  );
+});
+
+test("tokenizeRichText extracts emails, URLs, ticket refs, and handles safely", () => {
+  const tokens = tokenizeRichText(
+    "Email contact@example.com. Check (https://example.com/a_(b)). Follow up #1413 with @samplecreator. Ignore foo#123, foo@bar, and javascript:alert(1)."
+  );
+
+  const emails = tokens.filter((t) => t.type === "email").map((t) => t.value);
+  assert.deepEqual(emails, ["contact@example.com"]);
+
+  const urls = tokens.filter((t) => t.type === "url").map((t) => t.value);
+  assert.deepEqual(urls, ["https://example.com/a_(b)"]);
+
+  const tickets = tokens
+    .filter((t) => t.type === "ticket")
+    .map((t) => t.rowNumber);
+  assert.deepEqual(tickets, [1413]);
+
+  const handles = tokens.filter((t) => t.type === "handle").map((t) => t.value);
+  assert.deepEqual(handles, ["@samplecreator"]);
+
+  assert.ok(!tokens.some((t) => t.type === "url" && t.href.startsWith("javascript:")));
 });

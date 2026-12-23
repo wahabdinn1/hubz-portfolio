@@ -237,6 +237,12 @@
   }
 }
 
+.bug-sheets-scroll,
+.bug-sheets-scroll * {
+  scrollbar-width: thin;
+  scrollbar-color: var(--bs-border) transparent;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

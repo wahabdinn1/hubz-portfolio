@@ -12,6 +12,13 @@ export type BugStatus =
 
 export type StatusFilter = "open" | "not_done" | "all" | BugStatus;
 
+export type TextToken =
+  | { type: "text"; value: string }
+  | { type: "url"; value: string; href: string }
+  | { type: "email"; value: string }
+  | { type: "ticket"; value: string; rowNumber: number }
+  | { type: "handle"; value: string };
+
 export type BugModule =
   | "KOL Pool Identity & Missing Profiles"
   | "BAI to IAI Sync"
@@ -437,4 +444,118 @@ export function formatForWhatsApp(
     out.push("");
   }
   return out.join("\n").trim();
+}
+
+export function collapseBlankLines(text: string): string {
+  return text.replace(/\r\n?/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+const RICH_TOKEN_RE =
+  /(https?:\/\/[^\s<>]+)|([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})|#(\d{1,6})\b|@([a-zA-Z0-9_][a-zA-Z0-9._]{1,29})/g;
+
+function trimUrlTrailing(rawUrl: string): { url: string; trailing: string } {
+  let url = rawUrl;
+  let trailing = "";
+  while (url.length > 0) {
+    const last = url[url.length - 1];
+    if (/[.,;:!?'"]/.test(last)) {
+      trailing = last + trailing;
+      url = url.slice(0, -1);
+      continue;
+    }
+    if (last === ")") {
+      const opens = (url.match(/\(/g) ?? []).length;
+      const closes = (url.match(/\)/g) ?? []).length;
+      if (closes > opens) {
+        trailing = `)${trailing}`;
+        url = url.slice(0, -1);
+        continue;
+      }
+    }
+    if (last === "]") {
+      const opens = (url.match(/\[/g) ?? []).length;
+      const closes = (url.match(/\]/g) ?? []).length;
+      if (closes > opens) {
+        trailing = `]${trailing}`;
+        url = url.slice(0, -1);
+        continue;
+      }
+    }
+    break;
+  }
+  return { url, trailing };
+}
+
+export function tokenizeRichText(text: string): TextToken[] {
+  const tokens: TextToken[] = [];
+  const pushText = (chunk: string) => {
+    if (!chunk) return;
+    const prev = tokens[tokens.length - 1];
+    if (prev && prev.type === "text") {
+      prev.value += chunk;
+    } else {
+      tokens.push({ type: "text", value: chunk });
+    }
+  };
+
+  let lastIdx = 0;
+  for (const match of text.matchAll(RICH_TOKEN_RE)) {
+    const idx = match.index ?? 0;
+    if (idx > lastIdx) {
+      pushText(text.slice(lastIdx, idx));
+    }
+
+    const full = match[0];
+    const urlMatch = match[1];
+    const emailMatch = match[2];
+    const ticketDigits = match[3];
+    const handleBody = match[4];
+
+    if (urlMatch) {
+      const { url, trailing } = trimUrlTrailing(urlMatch);
+      let validHref: string | null = null;
+      try {
+        const parsed = new URL(url);
+        if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+          validHref = url;
+        }
+      } catch {
+        validHref = null;
+      }
+      if (validHref) {
+        tokens.push({ type: "url", value: url, href: validHref });
+        pushText(trailing);
+      } else {
+        pushText(full);
+      }
+    } else if (emailMatch) {
+      tokens.push({ type: "email", value: emailMatch });
+    } else if (ticketDigits) {
+      const rowNumber = Number(ticketDigits);
+      const validBoundary = idx === 0 || !/[a-zA-Z0-9_]/.test(text[idx - 1]);
+      if (validBoundary && rowNumber >= 1) {
+        tokens.push({ type: "ticket", value: full, rowNumber });
+      } else {
+        pushText(full);
+      }
+    } else if (handleBody) {
+      const validBoundary = idx === 0 || !/[a-zA-Z0-9._%+-]/.test(text[idx - 1]);
+      const clean = `@${handleBody}`.replace(/\.+$/, "");
+      const trailing = `@${handleBody}`.slice(clean.length);
+      if (validBoundary && clean.length >= 3) {
+        tokens.push({ type: "handle", value: clean });
+        pushText(trailing);
+      } else {
+        pushText(full);
+      }
+    }
+
+    lastIdx = idx + full.length;
+  }
+
+  if (lastIdx < text.length) {
+    pushText(text.slice(lastIdx));
+  }
+
+  return tokens;
 }

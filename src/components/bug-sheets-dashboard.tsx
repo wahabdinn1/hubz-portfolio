@@ -655,16 +655,49 @@ export function BugSheetsDashboard() {
     [groupedSections]
   );
 
+  const allRowNumbers = React.useMemo(
+    () => new Set(tickets.map((t) => t.rowNumber)),
+    [tickets]
+  );
+
   const effectiveSelectedTicket = React.useMemo(() => {
-    if (orderedVisibleTickets.length === 0) return null;
+    if (filteredTickets.length === 0) return null;
     if (selectedRowNumber !== null) {
-      const match = orderedVisibleTickets.find(
+      const match = filteredTickets.find(
         (t) => t.rowNumber === selectedRowNumber
       );
       if (match) return match;
     }
-    return orderedVisibleTickets[0];
-  }, [orderedVisibleTickets, selectedRowNumber]);
+    return orderedVisibleTickets[0] ?? filteredTickets[0];
+  }, [filteredTickets, orderedVisibleTickets, selectedRowNumber]);
+
+  const handleJumpToRow = (rowNumber: number) => {
+    const target = tickets.find((t) => t.rowNumber === rowNumber);
+    if (!target) return;
+    if (!orderedVisibleTickets.some((t) => t.rowNumber === rowNumber)) {
+      const nextPeriod = "all";
+      const nextMarket =
+        market !== "all" && target.market !== market ? target.market : market;
+      const nextStatus = "all" as const;
+      const nextModule = "all";
+      const nextReqType = "all";
+      const nextSearch = "";
+      const nextKey = `${nextPeriod}|${nextMarket}|${nextStatus}|${nextModule}|${nextReqType}|${nextSearch}|${groupBy}|${sortDir}`;
+
+      setPeriod(nextPeriod);
+      setExpandedYear(null);
+      if (nextMarket !== market) setMarket(nextMarket);
+      setStatusFilter(nextStatus);
+      setModuleFilter(nextModule);
+      setRequestTypeFilter(nextReqType);
+      setSearch(nextSearch);
+      setRenderLimitState({
+        key: nextKey,
+        limit: Math.max(120, tickets.length),
+      });
+    }
+    setSelectedRowNumber(rowNumber);
+  };
 
   const selectedIndex = React.useMemo(() => {
     if (!effectiveSelectedTicket) return -1;
@@ -870,7 +903,7 @@ export function BugSheetsDashboard() {
   };
 
   return (
-    <div className="min-h-screen bg-bs-canvas text-[14px] leading-normal text-bs-ink">
+    <div className="bug-sheets-scroll min-h-screen bg-bs-canvas text-[14px] leading-normal text-bs-ink">
       {authStatus === "checking" ? (
         <main className="flex min-h-screen flex-col items-center justify-center px-4 py-12">
           <section className="w-full max-w-md rounded-xl border border-bs-border bg-bs-surface p-7 shadow-xs">
@@ -1282,6 +1315,8 @@ export function BugSheetsDashboard() {
                   selectedIndex={selectedIndex}
                   totalCount={orderedVisibleTickets.length}
                   stepSelection={stepSelection}
+                  allRowNumbers={allRowNumbers}
+                  onJumpToRow={handleJumpToRow}
                   copiedRowPill={copiedRowPill}
                   onCopyRowId={(n) => void handleCopyRowId(n)}
                   copiedSingleRow={copiedSingleRow}
@@ -1350,6 +1385,8 @@ export function BugSheetsDashboard() {
                   selectedIndex={selectedIndex}
                   totalCount={orderedVisibleTickets.length}
                   stepSelection={stepSelection}
+                  allRowNumbers={allRowNumbers}
+                  onJumpToRow={handleJumpToRow}
                   copiedRowPill={copiedRowPill}
                   onCopyRowId={(n) => void handleCopyRowId(n)}
                   copiedSingleRow={copiedSingleRow}

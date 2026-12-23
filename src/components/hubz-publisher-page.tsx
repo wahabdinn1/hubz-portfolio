@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import {
   ArrowUpRight,
@@ -43,9 +44,11 @@ export function HubzPublisherPage() {
           >
             {page.heading}
           </h1>
-          <img
+          <Image
             src="/hubz-publisher-logo.png"
             alt="Hubz Publisher logo"
+            width={64}
+            height={64}
             className="hidden size-16 shrink-0 rounded-base border-3 border-border shadow-sm sm:block"
           />
         </div>
