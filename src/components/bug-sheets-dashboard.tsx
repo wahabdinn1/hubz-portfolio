@@ -802,7 +802,7 @@ export function BugSheetsDashboard() {
   };
 
   const handleCopySingleWa = async (ticket: BugTicket) => {
-    const text = formatForWhatsApp([ticket], `Ticket #${ticket.rowNumber}`, "flat");
+    const text = formatForWhatsApp([ticket], "", "flat");
     try {
       await navigator.clipboard.writeText(text);
       setCopiedSingleRow(ticket.rowNumber);
@@ -1291,7 +1291,7 @@ export function BugSheetsDashboard() {
                                 {t.remarks && (
                                   <span
                                     className="inline-flex items-center gap-1 text-bs-warn-ink"
-                                    title="Has vendor remark"
+                                    title="Has VP remark"
                                   >
                                     <MessageSquare className="size-3" />
                                     <span>Remark</span>

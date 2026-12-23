@@ -353,7 +353,7 @@ export function BugSheetsDetailPane({
       {ticket.remarks && (
         <div className="mt-4 rounded-lg border border-bs-warn-border bg-bs-warn-bg p-3.5">
           <div className="text-xs font-semibold text-bs-warn-ink">
-            Vendor remark
+            VP Remark
           </div>
           <p className="mt-1 whitespace-pre-line break-words text-sm leading-relaxed text-bs-warn-strong">
             <RichText

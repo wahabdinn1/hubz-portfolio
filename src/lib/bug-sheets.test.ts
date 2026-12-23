@@ -162,11 +162,19 @@ test("parseSheetValues locks GSheet row numbers and handles swapped descriptions
 
   const waModule = formatForWhatsApp(tickets, "By Category", "module");
   assert.ok(waModule.includes("*BAI to IAI Sync (2)*"));
-  assert.ok(waModule.includes("(Empty)"));
+  assert.ok(!waModule.includes("(Empty)"), "Empty status should be omitted on WA lines");
+  assert.ok(waModule.includes("(To-Do)"));
 
   const waFlat = formatForWhatsApp(tickets, "Flat List", "flat");
-  assert.ok(waFlat.includes("- #2 [ID] (Empty) [Feature]"));
+  assert.ok(waFlat.includes("- #2 [ID] [Feature] | "));
+  assert.ok(!waFlat.includes("(Empty)"));
   assert.ok(waFlat.includes("- #3 [ID] (To-Do)"));
+
+  const waSingle = formatForWhatsApp([tickets[0]], "", "flat");
+  assert.ok(waSingle.startsWith("- #2 [ID] [Feature] | "));
+  assert.ok(!waSingle.includes("(Empty)"));
+  assert.ok(!waSingle.includes("ticket)"), "Single ticket WA copy should omit header count");
+  assert.ok(!waSingle.includes("tickets)"), "Single ticket WA copy should omit header count");
 });
 
 test("extractTicketHeadline strips greetings and falls back to rawCategory", () => {

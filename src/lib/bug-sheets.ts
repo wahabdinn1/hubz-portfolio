@@ -423,7 +423,7 @@ export function formatForWhatsApp(
   };
 
   const formatLine = (t: BugTicket, showStatus: boolean) => {
-    const statusTag = showStatus ? ` (${t.status})` : "";
+    const statusTag = showStatus && t.status !== "Empty" ? ` (${t.status})` : "";
     const featTag = t.requestType === "Feature" ? " [Feature]" : "";
     const line = `- #${t.rowNumber} [${t.marketCode}]${statusTag}${featTag} | ${t.dateIso || "No date"} | ${compact(t.displayText)}`;
     if (t.remarks) {
@@ -432,7 +432,13 @@ export function formatForWhatsApp(
     return line;
   };
 
-  const out: string[] = [`*${headerTitle}* (${tickets.length} tickets)`, ""];
+  const trimmedHeader = headerTitle.trim();
+  const out: string[] = trimmedHeader
+    ? [
+        `*${trimmedHeader}* (${tickets.length} ${tickets.length === 1 ? "ticket" : "tickets"})`,
+        "",
+      ]
+    : [];
 
   if (groupBy === "flat") {
     for (const t of tickets) out.push(formatLine(t, true));
