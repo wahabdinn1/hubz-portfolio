@@ -26,6 +26,15 @@ export type PlatformSpecRow = {
   optionalScopes?: string;
 };
 
+export type ExperienceEntry = {
+  period: string;
+  location: string;
+  role: string;
+  company: string;
+  summary: string;
+  tags: string[];
+};
+
 export type SiteContent = {
   meta: {
     homeTitle: string;
@@ -41,6 +50,11 @@ export type SiteContent = {
     terms: string;
     privacy: string;
     emailAction: string;
+    menuLabel: string;
+    closeLabel: string;
+    pagesHeading: string;
+    legalHeading: string;
+    contactHeading: string;
     menuOpen: string;
     menuClose: string;
     skipToContent: string;
@@ -50,9 +64,6 @@ export type SiteContent = {
   hero: {
     roles: string;
     statement: string;
-    primaryCta: string;
-    copyEmailLabel: string;
-    copiedLabel: string;
   };
   workSection: {
     heading: string;
@@ -74,6 +85,12 @@ export type SiteContent = {
     privacyLabel: string;
   };
   platformSpecs: PlatformSpecRow[];
+  experienceSection: {
+    heading: string;
+    intro: string;
+    currentLabel: string;
+  };
+  experience: ExperienceEntry[];
   practiceSection: {
     heading: string;
     leftHeading: string;
@@ -139,6 +156,11 @@ export const SITE_CONTENT: Record<Locale, SiteContent> = {
       terms: "Terms",
       privacy: "Privacy",
       emailAction: "Email",
+      menuLabel: "Menu",
+      closeLabel: "Close",
+      pagesHeading: "Pages",
+      legalHeading: "Legal",
+      contactHeading: "Contact",
       menuOpen: "Open menu",
       menuClose: "Close menu",
       skipToContent: "Skip to main content",
@@ -149,9 +171,6 @@ export const SITE_CONTENT: Record<Locale, SiteContent> = {
       roles: "Associate Partner Technology IAI, Admin, and Full-Stack Developer",
       statement:
         "Building dependable web systems, local automation tools, and short-form video publishing workflows.",
-      primaryCta: "View Hubz Publisher",
-      copyEmailLabel: "Copy email",
-      copiedLabel: "Email copied",
     },
     workSection: {
       heading: "Selected work",
@@ -215,6 +234,59 @@ export const SITE_CONTENT: Record<Locale, SiteContent> = {
         duration: "Creator-defined",
         delivery: "Inbox Draft upload via Content Posting API (assisted fallback)",
         scopes: "user.info.basic, video.upload",
+      },
+    ],
+    experienceSection: {
+      heading: "Experience",
+      intro:
+        "Operations, partner technology, KOL campaign management, and administration across agency and retail teams.",
+      currentLabel: "Current",
+    },
+    experience: [
+      {
+        period: "Feb 2026 to Present",
+        location: "Indonesia, Hybrid",
+        role: "Administrator & Associate Partner Technology (IAI)",
+        company: "WPP Media",
+        summary:
+          "Supporting partner technology operations, internal administration, and cross-market campaign workflow coordination.",
+        tags: ["Partner Technology", "Administration", "Campaign Operations"],
+      },
+      {
+        period: "Jun 2024 to Feb 2025",
+        location: "Tangerang Selatan",
+        role: "Head of Administration",
+        company: "PT Inspirasi Bersama Indonesia",
+        summary:
+          "Standardized administrative SOPs across 2 airport retail stores, managed POS inventory tracking and monthly financial reports, and led market pricing analysis.",
+        tags: ["Retail SOP", "POS & Reporting", "Pricing Analysis"],
+      },
+      {
+        period: "Previous (from Jan 2023)",
+        location: "Remote",
+        role: "KOL Manager (Freelance)",
+        company: "Bayem.sore (Instagram & TikTok)",
+        summary:
+          "Managed brand partnerships across FMCG, digital media, and financial services, covering content strategy, contract negotiation, production scheduling, and campaign performance analysis.",
+        tags: ["KOL Strategy", "Contract Negotiation", "Campaign Analytics"],
+      },
+      {
+        period: "Jun 2021 to Sep 2023",
+        location: "Bogor",
+        role: "Head of Administration",
+        company: "CV Shine Management",
+        summary:
+          "Built administrative SOPs for 5+ corporate clients (+20% workflow efficiency), handled monthly bookkeeping, and coordinated social media campaigns with 25+ influencers (+15% engagement).",
+        tags: ["+20% Efficiency", "25+ Influencers", "+15% Engagement"],
+      },
+      {
+        period: "Feb 2016 to Sep 2020",
+        location: "Tangerang Selatan",
+        role: "Administrative Officer",
+        company: "PT Dwi Bayu Lembayung Sentosa",
+        summary:
+          "Maintained legal property archives (PPJB, SHM, AJB) for 100+ properties, assisted 20+ clients weekly with verification and site coordination, and handled formal correspondence.",
+        tags: ["100+ Properties", "Legal Archives", "Client Operations"],
       },
     ],
     practiceSection: {
@@ -317,6 +389,11 @@ export const SITE_CONTENT: Record<Locale, SiteContent> = {
       terms: "Ketentuan",
       privacy: "Privasi",
       emailAction: "Email",
+      menuLabel: "Menu",
+      closeLabel: "Tutup",
+      pagesHeading: "Halaman",
+      legalHeading: "Hukum",
+      contactHeading: "Kontak",
       menuOpen: "Buka menu",
       menuClose: "Tutup menu",
       skipToContent: "Lompat ke konten utama",
@@ -327,9 +404,6 @@ export const SITE_CONTENT: Record<Locale, SiteContent> = {
       roles: "Associate Partner Technology IAI, Admin, dan Full-Stack Developer",
       statement:
         "Membangun sistem web yang andal, otomasi lokal, dan alur publikasi video pendek lintas platform.",
-      primaryCta: "Lihat Hubz Publisher",
-      copyEmailLabel: "Salin email",
-      copiedLabel: "Email disalin",
     },
     workSection: {
       heading: "Karya pilihan",
@@ -393,6 +467,59 @@ export const SITE_CONTENT: Record<Locale, SiteContent> = {
         duration: "Sesuai kreator",
         delivery: "Upload Inbox Draft via Content Posting API (atau fallback manual)",
         scopes: "user.info.basic, video.upload",
+      },
+    ],
+    experienceSection: {
+      heading: "Pengalaman",
+      intro:
+        "Operasional, partner technology, manajemen kampanye KOL, dan administrasi di lingkungan agensi serta ritel.",
+      currentLabel: "Saat ini",
+    },
+    experience: [
+      {
+        period: "Feb 2026 hingga sekarang",
+        location: "Indonesia, Hybrid",
+        role: "Administrator & Associate Partner Technology (IAI)",
+        company: "WPP Media",
+        summary:
+          "Menangani operasional partner technology, administrasi internal, serta koordinasi alur kerja kampanye lintas pasar.",
+        tags: ["Partner Technology", "Administrasi", "Operasional Kampanye"],
+      },
+      {
+        period: "Jun 2024 hingga Feb 2025",
+        location: "Tangerang Selatan",
+        role: "Head of Administration",
+        company: "PT Inspirasi Bersama Indonesia",
+        summary:
+          "Menyusun SOP administrasi terstandarisasi untuk 2 toko area bandara, mengelola sistem POS stok dan laporan keuangan bulanan, serta memimpin analisis penetapan harga.",
+        tags: ["SOP Ritel", "POS & Laporan", "Analisis Harga"],
+      },
+      {
+        period: "Sebelumnya (mulai Jan 2023)",
+        location: "Remote",
+        role: "KOL Manager (Freelance)",
+        company: "Bayem.sore (Instagram & TikTok)",
+        summary:
+          "Mengelola kerja sama brand di sektor FMCG, media digital, dan layanan keuangan, mulai dari strategi konten, negosiasi kontrak, penjadwalan produksi, hingga evaluasi performa kampanye.",
+        tags: ["Strategi KOL", "Negosiasi Kontrak", "Analitik Kampanye"],
+      },
+      {
+        period: "Jun 2021 hingga Sep 2023",
+        location: "Bogor",
+        role: "Head of Administration",
+        company: "CV Shine Management",
+        summary:
+          "Mengembangkan SOP administrasi untuk 5+ klien korporat (efisiensi kerja naik 20%), mengelola pembukuan bulanan, dan mengoordinasikan kampanye bersama 25+ influencer (engagement naik 15%).",
+        tags: ["+20% Efisiensi", "25+ Influencer", "+15% Engagement"],
+      },
+      {
+        period: "Feb 2016 hingga Sep 2020",
+        location: "Tangerang Selatan",
+        role: "Administrative Officer",
+        company: "PT Dwi Bayu Lembayung Sentosa",
+        summary:
+          "Mengelola arsip dokumen legal (PPJB, SHM, AJB) untuk 100+ properti, melayani 20+ klien per minggu untuk verifikasi dokumen dan survei, serta mengoordinasikan korespondensi resmi.",
+        tags: ["100+ Properti", "Arsip Legal", "Layanan Klien"],
       },
     ],
     practiceSection: {

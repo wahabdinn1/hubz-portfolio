@@ -11,21 +11,21 @@ export function NotFoundPage() {
 
   return (
     <PageShell pathname="/404">
-      <div className="flex flex-1 flex-col items-start justify-center gap-8 py-16 sm:py-24">
+      <div className="flex flex-1 flex-col items-center justify-center gap-6 py-20 text-center sm:py-28">
         <p
           aria-hidden="true"
-          className="-rotate-3 rounded-base border-3 border-border bg-coral px-8 py-3 font-heading text-7xl font-extrabold shadow-shadow sm:text-8xl"
+          className="font-heading text-7xl font-normal tracking-tight text-main sm:text-8xl"
         >
           404
         </p>
-        <div className="max-w-[46ch] space-y-4">
-          <h1 className="text-4xl sm:text-5xl">{page.heading}</h1>
-          <p className="text-lg">{page.body}</p>
+        <div className="max-w-[46ch] space-y-3">
+          <h1 className="text-3xl font-medium sm:text-5xl">{page.heading}</h1>
+          <p className="text-base text-muted sm:text-lg">{page.body}</p>
         </div>
-        <div className="flex flex-wrap items-center gap-4">
+        <div className="flex flex-wrap items-center justify-center gap-3">
           <Link
             href="/"
-            className={buttonVariants({ variant: "dark", size: "lg" })}
+            className={buttonVariants({ variant: "default", size: "lg" })}
           >
             {page.homeCta}
           </Link>

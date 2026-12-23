@@ -27,6 +27,10 @@ test("SITE_CONTENT keeps EN/ID parity, real owner facts, zero placeholders, and 
   assert.equal(SITE_CONTENT.id.projects.length, 2);
   assert.equal(SITE_CONTENT.en.platformSpecs.length, 4);
   assert.equal(SITE_CONTENT.id.platformSpecs.length, 4);
+  assert.equal(SITE_CONTENT.en.experience.length, 5);
+  assert.equal(SITE_CONTENT.id.experience.length, 5);
+  assert.equal(SITE_CONTENT.en.experience[0].company, "WPP Media");
+  assert.equal(SITE_CONTENT.id.experience[0].company, "WPP Media");
 
   for (const locale of ["en", "id"] as const) {
     const yt = SITE_CONTENT[locale].platformSpecs.find((row) => row.platform === "YouTube Shorts");
@@ -38,6 +42,7 @@ test("SITE_CONTENT keeps EN/ID parity, real owner facts, zero placeholders, and 
 
   const combined = JSON.stringify(SITE_CONTENT);
   assert.doesNotMatch(combined, /\b(TBD|TODO|Lorem ipsum)\b/i);
+  assert.doesNotMatch(combined, /0896|2332-3469/);
   assert.doesNotMatch(SITE_CONTENT.en.hero.roles, /·/);
   assert.doesNotMatch(SITE_CONTENT.id.hero.roles, /·/);
 

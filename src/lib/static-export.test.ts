@@ -112,8 +112,8 @@ test("static export generates unified routes, /works, OAuth relay, public files,
     "favicon.ico must replace the default 15086-byte Next.js starter icon"
   );
   assert.ok(
-    fs.readFileSync(svgIconPath, "utf8").includes("#ffd23f"),
-    "icon.svg must render the Neobrutalism yellow WS mark"
+    fs.readFileSync(svgIconPath, "utf8").includes("#0b113a"),
+    "icon.svg must render the editorial navy WS mark"
   );
   assert.ok(
     !bugSheetsHtml.includes("Sheet settings") &&
@@ -140,7 +140,9 @@ test("static export generates unified routes, /works, OAuth relay, public files,
   );
   assert.ok(
     headerSource.includes("aria-label={SITE_META.name}") &&
-      headerSource.includes("rounded-base border-3 border-border bg-secondary-background shadow-shadow"),
-    "SiteHeader must render the compact floating WS Neobrutalism bar"
+      headerSource.includes("site-menu-panel") &&
+      headerSource.includes("rounded-full") &&
+      headerSource.includes("mailto:${SITE_META.email}"),
+    "SiteHeader must render the bottom floating WS pill dock and menu dialog"
   );
 });

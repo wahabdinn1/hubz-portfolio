@@ -18,17 +18,17 @@ export function LegalDocumentPage({ doc }: { doc: "terms" | "privacy" }) {
 
   return (
     <PageShell pathname={pathname}>
-      <div className="pt-8">
+      <div className="pt-10 sm:pt-12">
         <BackLink href="/" label={documentData.backLabel} />
       </div>
 
-      <div className="mt-6 grid gap-8 lg:grid-cols-[250px_minmax(0,1fr)] lg:items-start">
+      <div className="mt-8 grid gap-8 lg:grid-cols-[240px_minmax(0,1fr)] lg:items-start">
         <nav
           aria-label={nav.onThisPage}
-          className="hidden rounded-base border-3 border-border bg-secondary-background p-5 shadow-shadow lg:sticky lg:top-28 lg:block"
+          className="hidden rounded-2xl border border-border bg-secondary-background/50 p-5 lg:sticky lg:top-8 lg:block"
         >
-          <p className="mb-3 flex items-center gap-2 font-heading text-lg font-extrabold">
-            <BookOpen className="size-4 shrink-0" strokeWidth={2.5} aria-hidden="true" />
+          <p className="mb-3 flex items-center gap-2 text-sm font-medium text-foreground">
+            <BookOpen className="size-4 shrink-0 text-main" strokeWidth={2} aria-hidden="true" />
             <span>{nav.onThisPage}</span>
           </p>
           <ol className="space-y-1 text-sm">
@@ -36,7 +36,7 @@ export function LegalDocumentPage({ doc }: { doc: "terms" | "privacy" }) {
               <li key={section.id}>
                 <a
                   href={`#${section.id}`}
-                  className="block rounded-[6px] border-2 border-transparent px-2 py-1 font-bold hover:border-border hover:bg-main"
+                  className="block rounded-lg px-2.5 py-1.5 font-medium text-muted transition-colors hover:bg-background hover:text-foreground"
                 >
                   {section.heading}
                 </a>
@@ -45,25 +45,27 @@ export function LegalDocumentPage({ doc }: { doc: "terms" | "privacy" }) {
           </ol>
         </nav>
 
-        <article className="min-w-0 overflow-hidden rounded-base border-3 border-border bg-secondary-background shadow-shadow">
-          <header className="space-y-4 border-b-3 border-border bg-mint p-6 sm:p-10">
+        <article className="min-w-0 overflow-hidden rounded-2xl border border-border bg-background">
+          <header className="space-y-4 border-b border-border bg-secondary-background/40 p-6 sm:p-10">
             <div className="flex items-start justify-between gap-4">
-              <h1 className="text-[clamp(2.4rem,6vw,4.5rem)] leading-[0.95]">
+              <h1 className="text-[clamp(2.25rem,5vw,3.75rem)] font-normal leading-[1.06]">
                 {documentData.title}
               </h1>
               <span
                 aria-hidden="true"
-                className="hidden size-14 shrink-0 place-items-center rounded-base border-3 border-border bg-secondary-background shadow-sm sm:grid"
+                className="hidden size-12 shrink-0 place-items-center rounded-xl bg-accent-soft text-main sm:grid"
               >
-                <DocIcon className="size-7" strokeWidth={2.5} />
+                <DocIcon className="size-6" strokeWidth={2} />
               </span>
             </div>
-            <p className="max-w-[62ch] text-lg">{documentData.summary}</p>
+            <p className="max-w-[62ch] text-base leading-relaxed text-muted sm:text-lg">
+              {documentData.summary}
+            </p>
             <Badge variant="neutral" className="gap-1.5 px-3 py-1 text-sm">
-              <Calendar className="size-3.5" strokeWidth={2.5} aria-hidden="true" />
+              <Calendar className="size-3.5 text-muted" strokeWidth={2} aria-hidden="true" />
               <span>
                 {documentData.effectiveDateLabel}:{" "}
-                <time className="font-bold">{documentData.effectiveDate}</time>
+                <time className="font-medium text-foreground">{documentData.effectiveDate}</time>
               </span>
             </Badge>
           </header>
@@ -72,14 +74,14 @@ export function LegalDocumentPage({ doc }: { doc: "terms" | "privacy" }) {
             {documentData.authorityNotice && (
               <div
                 role="note"
-                className="max-w-[70ch] rounded-base border-3 border-border bg-main p-5 shadow-sm"
+                className="max-w-[70ch] rounded-xl border border-border bg-accent-soft p-5"
               >
-                <p>{documentData.authorityNotice}</p>
+                <p className="text-foreground">{documentData.authorityNotice}</p>
                 <p className="mt-2">
                   <button
                     type="button"
                     onClick={() => setLocale("en")}
-                    className="cursor-pointer font-bold break-all underline underline-offset-4"
+                    className="text-link cursor-pointer break-all"
                   >
                     {SITE_META.domain}
                     {pathname}
@@ -95,19 +97,21 @@ export function LegalDocumentPage({ doc }: { doc: "terms" | "privacy" }) {
                 aria-labelledby={`heading-${section.id}`}
                 className="max-w-[70ch] space-y-3"
               >
-                <h2 id={`heading-${section.id}`} className="text-2xl sm:text-[1.75rem]">
+                <h2 id={`heading-${section.id}`} className="text-2xl font-medium">
                   {section.heading}
                 </h2>
                 {section.paragraphs.map((paragraph) => (
-                  <p key={paragraph}>{paragraph}</p>
+                  <p key={paragraph} className="leading-relaxed text-foreground/90">
+                    {paragraph}
+                  </p>
                 ))}
                 {section.bullets && (
                   <ul className="space-y-2">
                     {section.bullets.map((bullet) => (
-                      <li key={bullet} className="flex gap-3">
+                      <li key={bullet} className="flex gap-3 text-foreground/90">
                         <span
                           aria-hidden="true"
-                          className="mt-[0.55em] size-2.5 shrink-0 border-2 border-border bg-coral"
+                          className="mt-[0.65em] size-1.5 shrink-0 rounded-full bg-main"
                         />
                         <span>{bullet}</span>
                       </li>
@@ -118,7 +122,7 @@ export function LegalDocumentPage({ doc }: { doc: "terms" | "privacy" }) {
             ))}
           </div>
 
-          <footer className="flex flex-wrap items-center justify-between gap-4 border-t-3 border-border bg-background p-6 sm:px-10">
+          <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-border bg-secondary-background/40 p-6 sm:px-10">
             <Link
               href={documentData.otherDocPath}
               className={buttonVariants({ variant: "neutral" })}
@@ -129,7 +133,7 @@ export function LegalDocumentPage({ doc }: { doc: "terms" | "privacy" }) {
               href={`mailto:${SITE_META.email}`}
               className="text-link inline-flex items-center gap-2 break-all"
             >
-              <Mail className="size-4 shrink-0" strokeWidth={2.5} aria-hidden="true" />
+              <Mail className="size-4 shrink-0" strokeWidth={2} aria-hidden="true" />
               <span>{SITE_META.email}</span>
             </a>
           </footer>

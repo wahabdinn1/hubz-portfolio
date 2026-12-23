@@ -11,26 +11,22 @@ import {
 } from "@/components/ui/table";
 import { useI18n } from "@/lib/i18n";
 
-const PLATFORM_ICON_STYLE: Record<
-  string,
-  { Icon: typeof Play; bg: string }
-> = {
-  "YouTube Shorts": { Icon: Play, bg: "bg-coral" },
-  "Facebook Reels": { Icon: Share2, bg: "bg-main" },
-  "Instagram Reels": { Icon: Camera, bg: "bg-violet" },
-  TikTok: { Icon: Music2, bg: "bg-mint" },
+const PLATFORM_ICONS: Record<string, typeof Play> = {
+  "YouTube Shorts": Play,
+  "Facebook Reels": Share2,
+  "Instagram Reels": Camera,
+  TikTok: Music2,
 };
 
 function PlatformBadge({ platform }: { platform: string }) {
-  const entry = PLATFORM_ICON_STYLE[platform] ?? { Icon: Play, bg: "bg-main" };
-  const Icon = entry.Icon;
+  const Icon = PLATFORM_ICONS[platform] ?? Play;
   return (
     <span className="inline-flex items-center gap-2.5">
       <span
         aria-hidden="true"
-        className={`grid size-8 shrink-0 place-items-center rounded-[6px] border-2 border-border ${entry.bg}`}
+        className="grid size-8 shrink-0 place-items-center rounded-lg bg-accent-soft text-main"
       >
-        <Icon className="size-4" strokeWidth={2.5} />
+        <Icon className="size-4" strokeWidth={2} />
       </span>
       <span>{platform}</span>
     </span>
@@ -52,18 +48,18 @@ function ScopeChips({
       {split(scopes).map((scope) => (
         <code
           key={scope}
-          className="rounded-[6px] border-2 border-border bg-mint px-1.5 py-0.5 font-mono text-xs break-all"
+          className="rounded-md border border-border bg-secondary-background px-2 py-0.5 font-mono text-xs text-foreground break-all"
         >
           {scope}
         </code>
       ))}
       {optionalScopes && (
         <>
-          <span className="text-xs font-bold">{optionalLabel}:</span>
+          <span className="text-xs font-medium text-muted">{optionalLabel}:</span>
           {split(optionalScopes).map((scope) => (
             <code
               key={scope}
-              className="rounded-[6px] border-2 border-dashed border-border bg-secondary-background px-1.5 py-0.5 font-mono text-xs break-all"
+              className="rounded-md border border-dashed border-border-strong bg-background px-2 py-0.5 font-mono text-xs text-muted break-all"
             >
               {scope}
             </code>
@@ -74,33 +70,33 @@ function ScopeChips({
   );
 }
 
-/** Platform envelope: bordered table on lg+, one card per platform below. */
+/** Platform envelope: clean editorial table on lg+, one card per platform below. */
 export function PlatformSpecs() {
   const { site: copy } = useI18n();
   const { columns, optionalLabel } = copy.specSection;
 
   return (
     <>
-      <div className="hidden overflow-hidden rounded-base border-3 border-border shadow-shadow lg:block">
+      <div className="hidden overflow-hidden rounded-2xl border border-border bg-background lg:block">
         <Table>
           <TableHeader>
-            <TableRow className="bg-foreground text-secondary-background">
-              <TableHead className="text-secondary-background">{columns.platform}</TableHead>
-              <TableHead className="text-secondary-background">{columns.duration}</TableHead>
-              <TableHead className="text-secondary-background">{columns.delivery}</TableHead>
-              <TableHead className="text-secondary-background">{columns.scopes}</TableHead>
+            <TableRow className="bg-secondary-background">
+              <TableHead>{columns.platform}</TableHead>
+              <TableHead>{columns.duration}</TableHead>
+              <TableHead>{columns.delivery}</TableHead>
+              <TableHead>{columns.scopes}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {copy.platformSpecs.map((row) => (
               <TableRow key={row.platform}>
-                <TableCell className="align-top font-heading font-extrabold whitespace-nowrap">
+                <TableCell className="align-top font-heading font-medium whitespace-nowrap">
                   <PlatformBadge platform={row.platform} />
                 </TableCell>
-                <TableCell className="align-top whitespace-nowrap tabular-nums">
+                <TableCell className="align-top whitespace-nowrap text-muted tabular-nums">
                   {row.duration}
                 </TableCell>
-                <TableCell className="align-top">{row.delivery}</TableCell>
+                <TableCell className="align-top text-muted">{row.delivery}</TableCell>
                 <TableCell className="align-top">
                   <ScopeChips
                     scopes={row.scopes}
@@ -118,22 +114,22 @@ export function PlatformSpecs() {
         {copy.platformSpecs.map((row) => (
           <li
             key={row.platform}
-            className="min-w-0 space-y-3 rounded-base border-3 border-border bg-secondary-background p-5 shadow-shadow"
+            className="min-w-0 space-y-3 rounded-2xl border border-border bg-background p-5"
           >
-            <h3 className="text-xl">
+            <h3 className="text-lg font-medium">
               <PlatformBadge platform={row.platform} />
             </h3>
             <dl className="space-y-2 text-sm">
               <div>
-                <dt className="font-bold">{columns.duration}</dt>
-                <dd className="tabular-nums">{row.duration}</dd>
+                <dt className="text-xs font-medium text-muted">{columns.duration}</dt>
+                <dd className="tabular-nums text-foreground">{row.duration}</dd>
               </div>
               <div>
-                <dt className="font-bold">{columns.delivery}</dt>
-                <dd>{row.delivery}</dd>
+                <dt className="text-xs font-medium text-muted">{columns.delivery}</dt>
+                <dd className="text-muted">{row.delivery}</dd>
               </div>
               <div className="space-y-1">
-                <dt className="font-bold">{columns.scopes}</dt>
+                <dt className="text-xs font-medium text-muted">{columns.scopes}</dt>
                 <dd>
                   <ScopeChips
                     scopes={row.scopes}

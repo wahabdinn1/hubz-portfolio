@@ -29,18 +29,18 @@ export function HubzPublisherPage() {
 
   return (
     <PageShell pathname="/works/hubz-publisher">
-      <div className="pt-8">
+      <div className="pt-10 sm:pt-12">
         <BackLink href="/works" label={page.backLabel} />
       </div>
 
       <section
         aria-labelledby="product-heading"
-        className="mt-6 space-y-6 rounded-base border-3 border-border bg-coral p-6 shadow-shadow sm:p-10"
+        className="mt-8 space-y-6 border-b border-border pb-10"
       >
         <div className="flex items-start justify-between gap-4">
           <h1
             id="product-heading"
-            className="text-[clamp(2.25rem,7.5vw,5.5rem)] leading-[1.02] uppercase"
+            className="text-[clamp(2.25rem,6vw,4.5rem)] font-normal leading-[1.05] tracking-[-0.025em] uppercase"
           >
             {page.heading}
           </h1>
@@ -49,23 +49,23 @@ export function HubzPublisherPage() {
             alt="Hubz Publisher logo"
             width={64}
             height={64}
-            className="hidden size-16 shrink-0 rounded-base border-3 border-border shadow-sm sm:block"
+            className="hidden size-16 shrink-0 rounded-2xl border border-border sm:block"
           />
         </div>
-        <p className="max-w-[60ch] text-lg sm:text-xl">{page.subtitle}</p>
-        <div className="flex flex-wrap items-center gap-4">
+        <p className="max-w-[60ch] text-lg text-muted sm:text-xl">{page.subtitle}</p>
+        <div className="flex flex-wrap items-center gap-3">
           <Link
             href="/terms"
-            className={buttonVariants({ variant: "dark", size: "lg" })}
+            className={buttonVariants({ variant: "default", size: "lg" })}
           >
-            <Scale strokeWidth={2.5} aria-hidden="true" />
+            <Scale strokeWidth={2} aria-hidden="true" />
             <span>{copy.specSection.termsLabel}</span>
           </Link>
           <Link
             href="/privacy"
             className={buttonVariants({ variant: "neutral", size: "lg" })}
           >
-            <ShieldCheck strokeWidth={2.5} aria-hidden="true" />
+            <ShieldCheck strokeWidth={2} aria-hidden="true" />
             <span>{copy.specSection.privacyLabel}</span>
           </Link>
         </div>
@@ -79,24 +79,24 @@ export function HubzPublisherPage() {
             return (
               <li
                 key={item.step}
-                className="flex min-w-0 flex-col gap-4 rounded-base border-3 border-border bg-secondary-background p-5 shadow-shadow"
+                className="flex min-w-0 flex-col gap-4 rounded-2xl border border-border bg-secondary-background/50 p-6"
               >
                 <div className="flex items-center justify-between gap-3">
                   <span
                     aria-hidden="true"
-                    className="grid size-12 place-items-center rounded-base border-2 border-border bg-main font-heading text-xl font-extrabold"
+                    className="grid size-11 place-items-center rounded-xl bg-accent-soft font-heading text-base font-medium text-main"
                   >
                     {item.step}
                   </span>
                   <span
                     aria-hidden="true"
-                    className="grid size-10 place-items-center rounded-base border-2 border-border bg-background"
+                    className="grid size-9 place-items-center rounded-xl border border-border bg-background text-muted"
                   >
-                    <StepIcon className="size-5" strokeWidth={2.5} />
+                    <StepIcon className="size-4" strokeWidth={2} />
                   </span>
                 </div>
-                <h3 className="text-xl">{item.title}</h3>
-                <p className="text-[0.95rem]">{item.detail}</p>
+                <h3 className="text-lg font-medium">{item.title}</h3>
+                <p className="text-sm leading-relaxed text-muted">{item.detail}</p>
               </li>
             );
           })}
@@ -112,16 +112,16 @@ export function HubzPublisherPage() {
         <div
           aria-labelledby="security-heading"
           role="region"
-          className="space-y-6 rounded-base border-3 border-border bg-mint p-6 shadow-shadow sm:p-8"
+          className="space-y-6 rounded-2xl border border-border bg-secondary-background/60 p-7 sm:p-8"
         >
           <div className="flex items-center gap-3">
             <span
               aria-hidden="true"
-              className="grid size-11 shrink-0 place-items-center rounded-base border-2 border-border bg-secondary-background shadow-sm"
+              className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent-soft text-main"
             >
-              <ShieldCheck className="size-6" strokeWidth={2.5} />
+              <ShieldCheck className="size-5" strokeWidth={2} />
             </span>
-            <h2 id="security-heading" className="text-[clamp(1.75rem,3vw,2.5rem)]">
+            <h2 id="security-heading" className="text-[clamp(1.5rem,3vw,2.25rem)] font-medium">
               {page.securityHeading}
             </h2>
           </div>
@@ -130,11 +130,11 @@ export function HubzPublisherPage() {
               <li key={point} className="flex gap-3">
                 <span
                   aria-hidden="true"
-                  className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-[6px] border-2 border-border bg-secondary-background"
+                  className="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full bg-accent-soft text-main"
                 >
-                  <Check className="size-4" strokeWidth={3} />
+                  <Check className="size-3.5" strokeWidth={2.5} />
                 </span>
-                <span>{point}</span>
+                <span className="text-foreground/90">{point}</span>
               </li>
             ))}
           </ul>
@@ -143,36 +143,36 @@ export function HubzPublisherPage() {
         <div
           aria-labelledby="legal-heading"
           role="region"
-          className="flex flex-col gap-6 rounded-base border-3 border-border bg-secondary-background p-6 shadow-shadow sm:p-8"
+          className="flex flex-col gap-6 rounded-2xl border border-border bg-background p-7 sm:p-8"
         >
           <div className="flex items-center gap-3">
             <span
               aria-hidden="true"
-              className="grid size-11 shrink-0 place-items-center rounded-base border-2 border-border bg-main shadow-sm"
+              className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent-soft text-main"
             >
-              <Scale className="size-6" strokeWidth={2.5} />
+              <Scale className="size-5" strokeWidth={2} />
             </span>
-            <h2 id="legal-heading" className="text-[clamp(1.75rem,3vw,2.5rem)]">
+            <h2 id="legal-heading" className="text-[clamp(1.5rem,3vw,2.25rem)] font-medium">
               {page.legalHeading}
             </h2>
           </div>
-          <p>{page.legalIntro}</p>
-          <div className="flex flex-col items-start gap-4">
-            <Link href="/terms" className={buttonVariants()}>
-              <Scale strokeWidth={2.5} aria-hidden="true" />
+          <p className="text-muted">{page.legalIntro}</p>
+          <div className="flex flex-col items-start gap-3">
+            <Link href="/terms" className={buttonVariants({ variant: "default" })}>
+              <Scale strokeWidth={2} aria-hidden="true" />
               <span>{copy.specSection.termsLabel}</span>
-              <ArrowUpRight strokeWidth={2.5} aria-hidden="true" />
+              <ArrowUpRight strokeWidth={2} aria-hidden="true" />
             </Link>
             <Link href="/privacy" className={buttonVariants({ variant: "neutral" })}>
-              <ShieldCheck strokeWidth={2.5} aria-hidden="true" />
+              <ShieldCheck strokeWidth={2} aria-hidden="true" />
               <span>{copy.specSection.privacyLabel}</span>
-              <ArrowUpRight strokeWidth={2.5} aria-hidden="true" />
+              <ArrowUpRight strokeWidth={2} aria-hidden="true" />
             </Link>
             <a
               href={`mailto:${SITE_META.email}`}
-              className="text-link inline-flex items-center gap-2 break-all"
+              className="text-link inline-flex items-center gap-2 pt-1 break-all"
             >
-              <Mail className="size-4 shrink-0" strokeWidth={2.5} aria-hidden="true" />
+              <Mail className="size-4 shrink-0" strokeWidth={2} aria-hidden="true" />
               <span>{SITE_META.email}</span>
             </a>
           </div>

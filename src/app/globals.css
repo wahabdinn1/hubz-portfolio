@@ -1,26 +1,24 @@
-/* Hallmark · built: the project · redesign: polish · surface: absolute · genre: playful · v2.0.0 */
-/* Hallmark · critique: Custom Neobrutalism portfolio for Wahabdin Sangadji and Hubz Publisher with Archivo headings, 3px borders, hard shadows, and client EN/ID i18n. */
-/* Hallmark · waive 7b · surface: absolute declared in stamp · Hubz Publisher neobrutalism relies on pure black borders and white cards for crisp hard-shadow contrast */
+/* Hallmark · built: the project · redesign: polish · genre: editorial · v2.0.0 */
+/* Hallmark · critique: WPP-inspired clean editorial portfolio for Wahabdin Sangadji and Hubz Publisher with crisp white canvas, 1px hairlines, deep navy accent, Archivo typography, and EN/ID i18n. */
 /* Hallmark · dismissed 54 · SectionHeading renders semantic h2 headings inside section-heading.tsx */
 @import "tailwindcss";
 
 :root {
   color-scheme: light;
 
-  --background: #e8edff;
-  --secondary-background: #ffffff;
-  --foreground: #000000;
-  --main: #ffd23f;
-  --main-foreground: #000000;
-  --coral: #ff7a5c;
-  --violet: #b79cff;
-  --mint: #6ee7b7;
-  --border: #000000;
-  --ring: #000000;
-  --dot: rgb(0 0 0 / 0.14);
+  --background: #fcfcfd;
+  --secondary-background: #f4f6fb;
+  --foreground: #0b113a;
+  --muted: #4b5578;
+  --main: #15216e;
+  --main-foreground: #f8f9fc;
+  --accent-soft: #eef1fb;
+  --border: #dce1ee;
+  --border-strong: #bcc4da;
+  --ring: #15216e;
 
-  --shadow: 5px 5px 0px 0px var(--border);
-  --shadow-sm: 3px 3px 0px 0px var(--border);
+  --shadow: 0 12px 32px rgb(11 17 58 / 0.12);
+  --shadow-sm: 0 4px 14px rgb(11 17 58 / 0.08);
 
   /* Bug Sheets triage workbench palette */
   --bs-canvas: #f5f7fa;
@@ -76,12 +74,12 @@
   --color-background: var(--background);
   --color-secondary-background: var(--secondary-background);
   --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
   --color-main: var(--main);
   --color-main-foreground: var(--main-foreground);
-  --color-coral: var(--coral);
-  --color-violet: var(--violet);
-  --color-mint: var(--mint);
+  --color-accent-soft: var(--accent-soft);
   --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
   --color-ring: var(--ring);
 
   --color-bs-canvas: var(--bs-canvas);
@@ -124,11 +122,9 @@
   --color-bs-neutral-border: var(--bs-neutral-border);
   --color-bs-neutral-ink: var(--bs-neutral-ink);
 
-  --spacing-boxShadowX: 5px;
-  --spacing-boxShadowY: 5px;
-  --radius-base: 10px;
-  --font-weight-base: 500;
-  --font-weight-heading: 800;
+  --radius-base: 14px;
+  --font-weight-base: 400;
+  --font-weight-heading: 500;
   --shadow-shadow: var(--shadow);
   --shadow-sm: var(--shadow-sm);
 
@@ -172,13 +168,11 @@
   }
   body {
     background-color: var(--background);
-    background-image: radial-gradient(var(--dot) 1.2px, transparent 1.2px);
-    background-size: 24px 24px;
     color: var(--foreground);
     font-family: var(--font-sans);
     font-weight: var(--font-weight-base);
-    font-size: 17px;
-    line-height: 1.6;
+    font-size: 16px;
+    line-height: 1.65;
     -webkit-font-smoothing: antialiased;
   }
   h1,
@@ -187,9 +181,8 @@
   h4 {
     font-family: var(--font-heading);
     font-weight: var(--font-weight-heading);
-    font-variation-settings: "wdth" 112;
-    letter-spacing: -0.02em;
-    line-height: 1.05;
+    letter-spacing: -0.025em;
+    line-height: 1.08;
     text-wrap: balance;
     overflow-wrap: break-word;
     min-width: 0;
@@ -200,7 +193,7 @@
   a:focus-visible,
   button:focus-visible,
   [tabindex]:focus-visible {
-    outline: 3px solid var(--foreground);
+    outline: 2px solid var(--ring);
     outline-offset: 3px;
   }
   a:active,
@@ -208,32 +201,24 @@
     opacity: 0.92;
   }
   ::selection {
-    background-color: var(--main);
+    background-color: var(--accent-soft);
     color: var(--foreground);
   }
 }
 
-/* Clickable blocks sink into their hard shadow on hover / press. */
-@utility press {
-  box-shadow: var(--shadow);
-  transition:
-    transform 120ms ease-out,
-    box-shadow 120ms ease-out;
-  &:hover,
-  &:active {
-    transform: translate(var(--spacing-boxShadowX), var(--spacing-boxShadowY));
-    box-shadow: none;
-  }
-}
-
 @utility text-link {
-  font-weight: 700;
+  font-weight: 500;
+  color: var(--main);
   text-decoration-line: underline;
-  text-decoration-thickness: 3px;
-  text-decoration-color: var(--main);
-  text-underline-offset: 0.2em;
+  text-decoration-thickness: 1.5px;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 0.25em;
+  transition:
+    text-decoration-color 150ms ease-out,
+    color 150ms ease-out;
   &:hover {
-    background-color: var(--main);
+    color: var(--foreground);
+    text-decoration-color: var(--foreground);
   }
 }
 

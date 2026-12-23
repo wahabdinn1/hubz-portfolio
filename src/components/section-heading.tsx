@@ -9,10 +9,14 @@ export function SectionHeading({
 }) {
   return (
     <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:items-end">
-      <h2 id={id} className="text-[clamp(2rem,4.5vw,3.5rem)]">
+      <h2 id={id} className="text-[clamp(1.75rem,3.5vw,2.75rem)] font-medium tracking-tight">
         {title}
       </h2>
-      {intro && <p className="max-w-[48ch] text-lg">{intro}</p>}
+      {intro && (
+        <p className="max-w-[48ch] text-base leading-relaxed text-muted sm:text-lg">
+          {intro}
+        </p>
+      )}
     </div>
   );
 }
