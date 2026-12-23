@@ -236,54 +236,59 @@ function StatusDropdown({
         />
       </button>
 
-      {isOpenMenu && (
-        <div
-          role="listbox"
-          aria-label="Ticket status options"
-          className="absolute top-full left-0 z-30 mt-1.5 w-48 rounded-xl border border-bs-border bg-bs-surface p-1.5 shadow-lg"
-        >
-          {EDITABLE_STATUSES.map((st) => {
-            const isActive = ticket.status === st;
-            return (
-              <button
-                key={st}
-                type="button"
-                role="option"
-                aria-selected={isActive}
-                onClick={() => {
-                  setOpen(false);
-                  if (st !== ticket.status) {
-                    onSelect(st);
-                  }
-                }}
-                className={cn(
-                  "flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors",
-                  isActive
-                    ? "bg-bs-accent-soft font-semibold text-bs-ink"
-                    : "font-medium text-bs-ink-secondary hover:bg-bs-subtle hover:text-bs-ink"
-                )}
-              >
-                <span className="flex items-center gap-2">
-                  <span
-                    className={cn(
-                      "size-2 shrink-0 rounded-full",
-                      STATUS_STYLE[st].dot
-                    )}
-                    aria-hidden="true"
-                  />
-                  <span>{st}</span>
-                </span>
-                {isActive && (
-                  <Check
-                    className="size-3.5 shrink-0 text-bs-accent"
-                    aria-hidden="true"
-                  />
-                )}
-              </button>
-            );
-          })}
-        </div>
-      )}
+      <div
+        role="listbox"
+        aria-label="Ticket status options"
+        aria-hidden={!isOpenMenu}
+        inert={!isOpenMenu}
+        className={cn(
+          "absolute top-full left-0 z-30 mt-1.5 w-48 origin-top-left rounded-xl border border-bs-border bg-bs-surface p-1.5 shadow-lg transition-[opacity,transform,visibility] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)]",
+          isOpenMenu
+            ? "pointer-events-auto visible translate-y-0 scale-100 opacity-100"
+            : "pointer-events-none invisible -translate-y-1 scale-[0.97] opacity-0"
+        )}
+      >
+        {EDITABLE_STATUSES.map((st) => {
+          const isActive = ticket.status === st;
+          return (
+            <button
+              key={st}
+              type="button"
+              role="option"
+              aria-selected={isActive}
+              onClick={() => {
+                setOpen(false);
+                if (st !== ticket.status) {
+                  onSelect(st);
+                }
+              }}
+              className={cn(
+                "flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors",
+                isActive
+                  ? "bg-bs-accent-soft font-semibold text-bs-ink"
+                  : "font-medium text-bs-ink-secondary hover:bg-bs-subtle hover:text-bs-ink"
+              )}
+            >
+              <span className="flex items-center gap-2">
+                <span
+                  className={cn(
+                    "size-2 shrink-0 rounded-full",
+                    STATUS_STYLE[st].dot
+                  )}
+                  aria-hidden="true"
+                />
+                <span>{st}</span>
+              </span>
+              {isActive && (
+                <Check
+                  className="size-3.5 shrink-0 text-bs-accent"
+                  aria-hidden="true"
+                />
+              )}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }

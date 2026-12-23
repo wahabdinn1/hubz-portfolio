@@ -157,6 +157,7 @@ export function BugSheetsDashboard() {
   };
   const [market, setMarket] = React.useState<string>("Indonesia");
   const [statusFilter, setStatusFilter] = React.useState<StatusFilter>("open");
+  const [onlyWithRemark, setOnlyWithRemark] = React.useState(false);
   const [moduleFilter, setModuleFilter] = React.useState<string>("all");
   const [requestTypeFilter, setRequestTypeFilter] = React.useState<string>("all");
   const [search, setSearch] = React.useState("");
@@ -179,7 +180,7 @@ export function BugSheetsDashboard() {
     limit: number;
   }>({ key: "", limit: 120 });
 
-  const filterKey = `${period}|${market}|${statusFilter}|${moduleFilter}|${requestTypeFilter}|${search}|${groupBy}|${sortDir}`;
+  const filterKey = `${period}|${market}|${statusFilter}|${moduleFilter}|${requestTypeFilter}|${onlyWithRemark ? "remark" : "all"}|${search}|${groupBy}|${sortDir}`;
   const renderLimit =
     renderLimitState.key === filterKey ? renderLimitState.limit : 120;
 
@@ -565,16 +566,26 @@ export function BugSheetsDashboard() {
     return { total, entries: ordered };
   }, [periodTickets, statusFilter, market]);
 
+  const remarkCount = React.useMemo(() => {
+    let count = 0;
+    for (const t of marketPeriodTickets) {
+      if (!statusMatches(t.status, statusFilter)) continue;
+      if (t.remarks) count += 1;
+    }
+    return count;
+  }, [marketPeriodTickets, statusFilter]);
+
   const moduleCounts = React.useMemo(() => {
     const map = new Map<BugModule, number>();
     let total = 0;
     for (const t of marketPeriodTickets) {
       if (!statusMatches(t.status, statusFilter)) continue;
+      if (onlyWithRemark && !t.remarks) continue;
       map.set(t.module, (map.get(t.module) ?? 0) + 1);
       total += 1;
     }
     return { total, map };
-  }, [marketPeriodTickets, statusFilter]);
+  }, [marketPeriodTickets, statusFilter, onlyWithRemark]);
 
   const filteredTickets = React.useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -582,6 +593,7 @@ export function BugSheetsDashboard() {
 
     const list = marketPeriodTickets.filter((t) => {
       if (!statusMatches(t.status, statusFilter)) return false;
+      if (onlyWithRemark && !t.remarks) return false;
       if (moduleFilter !== "all" && t.module !== moduleFilter) return false;
       if (requestTypeFilter !== "all" && t.requestType !== requestTypeFilter) {
         return false;
@@ -613,6 +625,7 @@ export function BugSheetsDashboard() {
   }, [
     marketPeriodTickets,
     statusFilter,
+    onlyWithRemark,
     moduleFilter,
     requestTypeFilter,
     search,
@@ -708,8 +721,9 @@ export function BugSheetsDashboard() {
       const nextStatus = "all" as const;
       const nextModule = "all";
       const nextReqType = "all";
+      const nextRemark = false;
       const nextSearch = "";
-      const nextKey = `${nextPeriod}|${nextMarket}|${nextStatus}|${nextModule}|${nextReqType}|${nextSearch}|${groupBy}|${sortDir}`;
+      const nextKey = `${nextPeriod}|${nextMarket}|${nextStatus}|${nextModule}|${nextReqType}|${nextRemark ? "remark" : "all"}|${nextSearch}|${groupBy}|${sortDir}`;
 
       setPeriod(nextPeriod);
       setExpandedYear(null);
@@ -717,6 +731,7 @@ export function BugSheetsDashboard() {
       setStatusFilter(nextStatus);
       setModuleFilter(nextModule);
       setRequestTypeFilter(nextReqType);
+      setOnlyWithRemark(nextRemark);
       setSearch(nextSearch);
       setRenderLimitState({
         key: nextKey,
@@ -918,6 +933,7 @@ export function BugSheetsDashboard() {
     setExpandedYear(null);
     setMarket("Indonesia");
     setStatusFilter("open");
+    setOnlyWithRemark(false);
     setModuleFilter("all");
     setRequestTypeFilter("all");
     setSearch("");
@@ -933,8 +949,12 @@ export function BugSheetsDashboard() {
     (period !== "last3" ? 1 : 0) +
     (market !== "Indonesia" ? 1 : 0) +
     (statusFilter !== "open" ? 1 : 0) +
+    (onlyWithRemark ? 1 : 0) +
     (moduleFilter !== "all" ? 1 : 0) +
     (requestTypeFilter !== "all" ? 1 : 0);
+
+  const isMobileDetailVisible =
+    mobileDetailOpen && Boolean(effectiveSelectedTicket);
 
   const renderSettingsPanel = () => (
     <form
@@ -991,6 +1011,9 @@ export function BugSheetsDashboard() {
     statusFilter,
     setStatusFilter,
     statusCounts,
+    onlyWithRemark,
+    setOnlyWithRemark,
+    remarkCount,
     market,
     setMarket,
     marketCounts,
@@ -1462,74 +1485,108 @@ export function BugSheetsDashboard() {
             </aside>
           </div>
 
-          {mobileFiltersOpen && (
-            <div className="fixed inset-0 z-50 flex lg:hidden">
-              <div
-                className="fixed inset-0 bg-bs-overlay"
-                onClick={() => setMobileFiltersOpen(false)}
-              />
-              <div className="relative z-10 flex h-full w-72 max-w-[85vw] flex-col border-r border-bs-border bg-bs-canvas p-4 shadow-xl">
-                <div className="mb-4 flex items-center justify-between border-b border-bs-border pb-3">
-                  <span className="text-sm font-semibold text-bs-ink">
-                    Filters
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setMobileFiltersOpen(false)}
-                    aria-label="Close filters"
-                    className="flex size-8 cursor-pointer items-center justify-center rounded-lg border border-bs-border bg-bs-surface text-bs-ink-secondary"
-                  >
-                    <X className="size-4" />
-                  </button>
-                </div>
-                <div className="flex-1 overflow-y-auto pr-1">
-                  <BugSheetsFilterRail
-                    {...filterRailProps}
-                    onSelectMobile={() => setMobileFiltersOpen(false)}
-                  />
-                </div>
+          <div
+            aria-hidden={!mobileFiltersOpen}
+            inert={!mobileFiltersOpen}
+            className={cn(
+              "fixed inset-0 z-50 flex transition-[visibility] duration-300 lg:hidden",
+              mobileFiltersOpen
+                ? "pointer-events-auto visible"
+                : "pointer-events-none invisible"
+            )}
+          >
+            <div
+              onClick={() => setMobileFiltersOpen(false)}
+              className={cn(
+                "fixed inset-0 bg-bs-overlay transition-opacity duration-[250ms] ease-out",
+                mobileFiltersOpen ? "opacity-100" : "opacity-0"
+              )}
+            />
+            <div
+              className={cn(
+                "relative z-10 flex h-full w-72 max-w-[85vw] flex-col border-r border-bs-border bg-bs-canvas p-4 shadow-xl transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]",
+                mobileFiltersOpen ? "translate-x-0" : "-translate-x-full"
+              )}
+            >
+              <div className="mb-4 flex items-center justify-between border-b border-bs-border pb-3">
+                <span className="text-sm font-semibold text-bs-ink">
+                  Filters
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setMobileFiltersOpen(false)}
+                  aria-label="Close filters"
+                  className="flex size-8 cursor-pointer items-center justify-center rounded-lg border border-bs-border bg-bs-surface text-bs-ink-secondary"
+                >
+                  <X className="size-4" />
+                </button>
               </div>
-            </div>
-          )}
-
-          {mobileDetailOpen && effectiveSelectedTicket && (
-            <div className="fixed inset-0 z-50 flex justify-end xl:hidden">
-              <div
-                className="fixed inset-0 bg-bs-overlay"
-                onClick={() => setMobileDetailOpen(false)}
-              />
-              <div className="relative z-10 h-full w-full max-w-lg overflow-y-auto border-l border-bs-border bg-bs-surface p-5 shadow-xl">
-                <div className="mb-2 xl:hidden">
-                  <button
-                    type="button"
-                    onClick={() => setMobileDetailOpen(false)}
-                    className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-bs-ink-muted hover:text-bs-ink"
-                  >
-                    <ChevronLeft className="size-3.5" />
-                    Back to list
-                  </button>
-                </div>
-                <BugSheetsDetailPane
-                  ticket={effectiveSelectedTicket}
-                  todayIso={todayIso}
-                  isMobileDrawer
-                  selectedIndex={selectedIndex}
-                  totalCount={orderedVisibleTickets.length}
-                  stepSelection={stepSelection}
-                  allRowNumbers={allRowNumbers}
-                  onJumpToRow={handleJumpToRow}
-                  copiedRowPill={copiedRowPill}
-                  onCopyRowId={(n) => void handleCopyRowId(n)}
-                  copiedSingleRow={copiedSingleRow}
-                  onCopySingleWa={(t) => void handleCopySingleWa(t)}
-                  updatingStatusRow={updatingStatusRow}
-                  onUpdateStatus={(t, st) => void handleUpdateStatus(t, st)}
-                  sheetUrl={sheetUrl}
-                  onCloseMobile={() => setMobileDetailOpen(false)}
+              <div className="flex-1 overflow-y-auto pr-1">
+                <BugSheetsFilterRail
+                  {...filterRailProps}
+                  onSelectMobile={() => setMobileFiltersOpen(false)}
                 />
               </div>
             </div>
-          )}
+          </div>
+
+          <div
+            aria-hidden={!isMobileDetailVisible}
+            inert={!isMobileDetailVisible}
+            className={cn(
+              "fixed inset-0 z-50 flex justify-end transition-[visibility] duration-300 xl:hidden",
+              isMobileDetailVisible
+                ? "pointer-events-auto visible"
+                : "pointer-events-none invisible"
+            )}
+          >
+            <div
+              onClick={() => setMobileDetailOpen(false)}
+              className={cn(
+                "fixed inset-0 bg-bs-overlay transition-opacity duration-[250ms] ease-out",
+                isMobileDetailVisible ? "opacity-100" : "opacity-0"
+              )}
+            />
+            <div
+              className={cn(
+                "relative z-10 h-full w-full max-w-lg overflow-y-auto border-l border-bs-border bg-bs-surface p-5 shadow-xl transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]",
+                isMobileDetailVisible ? "translate-x-0" : "translate-x-full"
+              )}
+            >
+              {effectiveSelectedTicket && (
+                <>
+                  <div className="mb-2 xl:hidden">
+                    <button
+                      type="button"
+                      onClick={() => setMobileDetailOpen(false)}
+                      className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-bs-ink-muted hover:text-bs-ink"
+                    >
+                      <ChevronLeft className="size-3.5" />
+                      Back to list
+                    </button>
+                  </div>
+                  <BugSheetsDetailPane
+                    ticket={effectiveSelectedTicket}
+                    todayIso={todayIso}
+                    isMobileDrawer
+                    selectedIndex={selectedIndex}
+                    totalCount={orderedVisibleTickets.length}
+                    stepSelection={stepSelection}
+                    allRowNumbers={allRowNumbers}
+                    onJumpToRow={handleJumpToRow}
+                    copiedRowPill={copiedRowPill}
+                    onCopyRowId={(n) => void handleCopyRowId(n)}
+                    copiedSingleRow={copiedSingleRow}
+                    onCopySingleWa={(t) => void handleCopySingleWa(t)}
+                    updatingStatusRow={updatingStatusRow}
+                    onUpdateStatus={(t, st) => void handleUpdateStatus(t, st)}
+                    sheetUrl={sheetUrl}
+                    onCloseMobile={() => setMobileDetailOpen(false)}
+                  />
+                </>
+              )}
+            </div>
+          </div>
         </>
       )}
     </div>

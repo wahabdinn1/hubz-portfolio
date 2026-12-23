@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronRight, MessageSquare } from "lucide-react";
 import {
   BUG_MODULES,
   type BugModule,
@@ -78,10 +78,36 @@ export const STATUS_STYLE: Record<BugStatus, { dot: string; pill: string }> = {
   },
 };
 
+function CollapsibleBody({
+  open,
+  children,
+}: {
+  open: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <div
+      aria-hidden={!open}
+      inert={!open}
+      className={cn(
+        "grid transition-[grid-template-rows,opacity] duration-[260ms] ease-[cubic-bezier(0.16,1,0.3,1)]",
+        open
+          ? "grid-rows-[1fr] opacity-100"
+          : "pointer-events-none grid-rows-[0fr] opacity-0"
+      )}
+    >
+      <div className="min-h-0 overflow-hidden">{children}</div>
+    </div>
+  );
+}
+
 interface BugSheetsFilterRailProps {
   statusFilter: StatusFilter;
   setStatusFilter: (next: StatusFilter) => void;
   statusCounts: Record<string, number>;
+  onlyWithRemark: boolean;
+  setOnlyWithRemark: React.Dispatch<React.SetStateAction<boolean>>;
+  remarkCount: number;
   market: string;
   setMarket: (next: string) => void;
   marketCounts: { total: number; entries: [string, number][] };
@@ -105,6 +131,9 @@ export function BugSheetsFilterRail({
   statusFilter,
   setStatusFilter,
   statusCounts,
+  onlyWithRemark,
+  setOnlyWithRemark,
+  remarkCount,
   market,
   setMarket,
   marketCounts,
@@ -171,11 +200,12 @@ export function BugSheetsFilterRail({
         className="flex w-full cursor-pointer items-center justify-between rounded-lg px-2 py-1 text-left text-xs font-semibold text-bs-ink-muted transition-colors hover:bg-bs-surface hover:text-bs-ink"
       >
         <span className="flex items-center gap-1.5">
-          {isOpen ? (
-            <ChevronDown className="size-3.5 shrink-0" />
-          ) : (
-            <ChevronRight className="size-3.5 shrink-0" />
-          )}
+          <ChevronRight
+            className={cn(
+              "size-3.5 shrink-0 transition-transform duration-200 ease-out",
+              isOpen && "rotate-90"
+            )}
+          />
           <span>{label}</span>
         </span>
         {!isOpen && (
@@ -191,7 +221,7 @@ export function BugSheetsFilterRail({
     <div className="space-y-3.5">
       <div>
         {renderSectionToggle("status", "Status", activeStatusLabel)}
-        {openSections.status && (
+        <CollapsibleBody open={openSections.status}>
           <nav className="mt-1 space-y-0.5" aria-label="Filter by status">
             {statusItems.map((item) => {
               const active = statusFilter === item.key;
@@ -228,7 +258,42 @@ export function BugSheetsFilterRail({
               );
             })}
           </nav>
-        )}
+        </CollapsibleBody>
+      </div>
+
+      <div>
+        <button
+          type="button"
+          aria-pressed={onlyWithRemark}
+          onClick={() => {
+            setOnlyWithRemark((prev) => !prev);
+            onSelectMobile?.();
+          }}
+          className={cn(
+            "flex w-full cursor-pointer items-center justify-between rounded-lg border px-2.5 py-1.5 text-left text-[13px] transition-colors",
+            onlyWithRemark
+              ? "border-bs-warn-border bg-bs-warn-bg font-semibold text-bs-warn-ink"
+              : "border-bs-border bg-bs-surface text-bs-ink hover:bg-bs-canvas"
+          )}
+        >
+          <span className="flex items-center gap-2 truncate">
+            <MessageSquare
+              className={cn(
+                "size-3.5 shrink-0",
+                onlyWithRemark ? "text-bs-warn-ink" : "text-bs-ink-muted"
+              )}
+            />
+            <span className="truncate">Has VP Remark</span>
+          </span>
+          <span
+            className={cn(
+              "ml-2 font-mono text-xs tabular-nums",
+              onlyWithRemark ? "text-bs-warn-ink" : "text-bs-ink-muted"
+            )}
+          >
+            {remarkCount}
+          </span>
+        </button>
       </div>
 
       <div>
@@ -237,7 +302,7 @@ export function BugSheetsFilterRail({
           "Market",
           market === "all" ? "All markets" : market
         )}
-        {openSections.market && (
+        <CollapsibleBody open={openSections.market}>
           <nav className="mt-1 space-y-0.5" aria-label="Filter by market">
             <button
               type="button"
@@ -292,7 +357,7 @@ export function BugSheetsFilterRail({
               );
             })}
           </nav>
-        )}
+        </CollapsibleBody>
       </div>
 
       <div>
@@ -359,11 +424,12 @@ export function BugSheetsFilterRail({
                     )}
                   >
                     <span className="flex items-center gap-1.5">
-                      {isExpanded ? (
-                        <ChevronDown className="size-3.5 shrink-0 text-bs-ink-muted" />
-                      ) : (
-                        <ChevronRight className="size-3.5 shrink-0 text-bs-ink-muted" />
-                      )}
+                      <ChevronRight
+                        className={cn(
+                          "size-3.5 shrink-0 text-bs-ink-muted transition-transform duration-200 ease-out",
+                          isExpanded && "rotate-90"
+                        )}
+                      />
                       <span className="font-mono tabular-nums">{yr}</span>
                     </span>
                     {activeMonthBadge && (
@@ -373,7 +439,7 @@ export function BugSheetsFilterRail({
                     )}
                   </button>
 
-                  {isExpanded && (
+                  <CollapsibleBody open={isExpanded}>
                     <div className="space-y-1.5 border-t border-bs-divider bg-bs-subtle p-1.5">
                       <button
                         type="button"
@@ -419,7 +485,7 @@ export function BugSheetsFilterRail({
                         })}
                       </div>
                     </div>
-                  )}
+                  </CollapsibleBody>
                 </div>
               );
             })}
@@ -433,7 +499,7 @@ export function BugSheetsFilterRail({
           "Bug category",
           moduleFilter === "all" ? "All" : moduleFilter
         )}
-        {openSections.category && (
+        <CollapsibleBody open={openSections.category}>
           <nav
             className="mt-1 space-y-0.5"
             aria-label="Filter by bug category"
@@ -494,7 +560,7 @@ export function BugSheetsFilterRail({
               );
             })}
           </nav>
-        )}
+        </CollapsibleBody>
       </div>
 
       <div>
